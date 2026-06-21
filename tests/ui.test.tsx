@@ -2495,6 +2495,89 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.openProjectHookConfig).toHaveBeenCalledWith(project.id, "claude", childRoot, "document"));
   });
 
+  it("keeps project hook save variants behind the save action", async () => {
+    const project = projectFixture("E:\\repo");
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+
+    render(<App />);
+
+    await screen.findByText("repo");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("old（根目录）");
+    fireEvent.click(screen.getByRole("button", { name: "Hooks" }));
+
+    const panel = await screen.findByRole("complementary", { name: "项目 Hooks 管理" });
+    const claudeHookRow = within(panel).getByText("Claude Code").closest("details") as HTMLElement;
+    fireEvent.click(within(claudeHookRow).getByText("Claude Code").closest("summary") as HTMLElement);
+
+    expect(within(claudeHookRow).queryByRole("button", { name: "保存并另存到 HookHub" })).not.toBeInTheDocument();
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "保存" }));
+
+    expect(within(claudeHookRow).getByRole("group", { name: "保存方式" })).toBeInTheDocument();
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "仅保存到本项目" }));
+
+    await waitFor(() =>
+      expect(clientMock.writeProjectHooks).toHaveBeenCalledWith(project.id, "claude", hookHubSuiteFixture().payloads.claude, {}, project.rootPath)
+    );
+  });
+
+  it("saves edited project hooks before preserving them as a HookHub suite", async () => {
+    const project = projectFixture("E:\\repo");
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("本项目 hooks 快照");
+    const editedHooks = { Stop: [{ hooks: [{ type: "command", command: "npm test" }] }] };
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+
+    render(<App />);
+
+    await screen.findByText("repo");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("old（根目录）");
+    fireEvent.click(screen.getByRole("button", { name: "Hooks" }));
+
+    const panel = await screen.findByRole("complementary", { name: "项目 Hooks 管理" });
+    const claudeHookRow = within(panel).getByText("Claude Code").closest("details") as HTMLElement;
+    fireEvent.click(within(claudeHookRow).getByText("Claude Code").closest("summary") as HTMLElement);
+    fireEvent.change(within(claudeHookRow).getByLabelText("hooks JSON"), { target: { value: JSON.stringify(editedHooks) } });
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "保存" }));
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "保存并另存到 HookHub" }));
+
+    await waitFor(() => expect(clientMock.shareProjectHooks).toHaveBeenCalledWith(project.id, "claude", { name: "本项目 hooks 快照", payloads: {} }, project.rootPath));
+    expect(clientMock.writeProjectHooks).toHaveBeenCalledWith(project.id, "claude", editedHooks, {}, project.rootPath);
+    expect(clientMock.writeProjectHooks.mock.invocationCallOrder[0]).toBeLessThan(clientMock.shareProjectHooks.mock.invocationCallOrder[0]);
+    prompt.mockRestore();
+  });
+
+  it("saves edited project hooks before updating the bound HookHub suite", async () => {
+    const project = projectFixture("E:\\repo");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const editedHooks = { Stop: [{ hooks: [{ type: "command", command: "npm run check" }] }] };
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+
+    render(<App />);
+
+    await screen.findByText("repo");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("old（根目录）");
+    fireEvent.click(screen.getByRole("button", { name: "Hooks" }));
+
+    const panel = await screen.findByRole("complementary", { name: "项目 Hooks 管理" });
+    const claudeHookRow = within(panel).getByText("Claude Code").closest("details") as HTMLElement;
+    fireEvent.click(within(claudeHookRow).getByText("Claude Code").closest("summary") as HTMLElement);
+    fireEvent.change(within(claudeHookRow).getByLabelText("hooks JSON"), { target: { value: JSON.stringify(editedHooks) } });
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "保存" }));
+    fireEvent.click(within(claudeHookRow).getByRole("button", { name: "保存并覆盖原 suite" }));
+
+    await waitFor(() =>
+      expect(clientMock.applyHookHubSuite).toHaveBeenCalledWith(project.id, "claude", "suite-1", project.rootPath, { mode: "update-bound-suite-then-overwrite" })
+    );
+    expect(clientMock.writeProjectHooks).toHaveBeenCalledWith(project.id, "claude", editedHooks, {}, project.rootPath);
+    expect(clientMock.writeProjectHooks.mock.invocationCallOrder[0]).toBeLessThan(clientMock.applyHookHubSuite.mock.invocationCallOrder[0]);
+    confirm.mockRestore();
+  });
+
   it("offers Claude-only hook suites for Qwen project targets", async () => {
     const project = projectFixture("E:\\repo");
     const hookState = projectHookStateFixture(project);
@@ -2533,8 +2616,11 @@ describe("HomePage", () => {
     const qwenHookRow = within(panel).getByText("Qwen").closest("details") as HTMLElement;
     fireEvent.click(within(qwenHookRow).getByText("Qwen").closest("summary") as HTMLElement);
 
-    expect(within(qwenHookRow).getByLabelText("应用 suite")).toHaveValue("suite-1");
-    const applyButton = within(qwenHookRow).getByRole("button", { name: "应用" });
+    const hubActions = within(qwenHookRow).getByText("从 HookHub 覆盖项目").closest("details") as HTMLElement;
+    fireEvent.click(within(hubActions).getByText("从 HookHub 覆盖项目"));
+
+    expect(within(hubActions).getByLabelText("选择 suite")).toHaveValue("suite-1");
+    const applyButton = within(hubActions).getByRole("button", { name: "覆盖本项目" });
     await waitFor(() => expect(applyButton).not.toBeDisabled());
     fireEvent.click(applyButton);
 

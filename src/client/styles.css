@@ -1409,24 +1409,48 @@ label,
   min-width: 0;
 }
 
-.project-hook-action-panel {
+.project-hook-action-panel,
+.project-hook-hub-actions-body {
   display: grid;
   gap: 8px;
   min-width: 0;
 }
 
-.project-hook-action-group {
+.project-hook-action-group,
+.project-hook-save-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
   gap: 8px;
   min-width: 0;
 }
 
-.project-hook-action-group.secondary {
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+.project-hook-primary-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.project-hook-hub-actions {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.project-hook-hub-actions > summary {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 10px;
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.project-hook-hub-actions-body {
+  padding: 0 10px 10px;
 }
 
 .project-hook-action-group button,
+.project-hook-save-options button,
+.project-hook-hub-actions-body > button,
 .project-hook-apply-row button {
   width: 100%;
   min-width: 0;

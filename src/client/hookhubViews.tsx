@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   HookHubApplyMode,
   HookHubExportDocument,
@@ -306,7 +306,8 @@ export function ProjectHooksPanel({
   busy,
   onClose,
   onWriteHooks,
-  onShareHooks,
+  onSaveAndShareHooks,
+  onSaveAndUpdateSuite,
   onApplySuite,
   onSyncTool,
   onOpenConfig,
@@ -317,7 +318,8 @@ export function ProjectHooksPanel({
   busy: boolean;
   onClose: () => void;
   onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
-  onShareHooks: (toolId: HookHubSupportedToolId, input: HookHubSuiteInput) => void;
+  onSaveAndShareHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input: HookHubSuiteInput) => void;
+  onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
   onSyncTool: (toolId: HookHubSupportedToolId) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
@@ -354,7 +356,8 @@ export function ProjectHooksPanel({
                 suites={state.suites}
                 busy={busy}
                 onWriteHooks={onWriteHooks}
-                onShareHooks={onShareHooks}
+                onSaveAndShareHooks={onSaveAndShareHooks}
+                onSaveAndUpdateSuite={onSaveAndUpdateSuite}
                 onApplySuite={onApplySuite}
                 onSyncTool={onSyncTool}
                 onOpenConfig={onOpenConfig}
@@ -512,7 +515,8 @@ function ProjectHookToolRow({
   suites,
   busy,
   onWriteHooks,
-  onShareHooks,
+  onSaveAndShareHooks,
+  onSaveAndUpdateSuite,
   onApplySuite,
   onSyncTool,
   onOpenConfig,
@@ -522,23 +526,31 @@ function ProjectHookToolRow({
   suites: HookHubSuite[];
   busy: boolean;
   onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
-  onShareHooks: (toolId: HookHubSupportedToolId, input: HookHubSuiteInput) => void;
+  onSaveAndShareHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input: HookHubSuiteInput) => void;
+  onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
   onSyncTool: (toolId: HookHubSupportedToolId) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
   onRemoveBinding: (toolId: HookHubSupportedToolId) => void;
 }) {
   const supportedToolId = tool.supported && isHookHubSupportedToolId(tool.toolId) ? tool.toolId : null;
-  const [hooksJson, setHooksJson] = useState(() => JSON.stringify(tool.hooks ?? {}, null, 2));
-  const [suiteId, setSuiteId] = useState("");
   const compatibleSuites = useMemo(
     () => (supportedToolId ? suites.filter((suite) => suiteHasHookPayloadForTool(suite, supportedToolId)) : []),
     [supportedToolId, suites]
   );
+  const [hooksJson, setHooksJson] = useState(() => JSON.stringify(tool.hooks ?? {}, null, 2));
+  const [suiteId, setSuiteId] = useState(() => compatibleSuites[0]?.suiteId ?? "");
+  const [saveOptionsOpen, setSaveOptionsOpen] = useState(false);
+  const didSyncAfterMount = useRef(false);
 
   useEffect(() => {
+    if (!didSyncAfterMount.current) {
+      didSyncAfterMount.current = true;
+      return;
+    }
     setHooksJson(JSON.stringify(tool.hooks ?? {}, null, 2));
     setSuiteId(compatibleSuites[0]?.suiteId ?? "");
+    setSaveOptionsOpen(false);
   }, [compatibleSuites, tool.hooks]);
 
   function parseHooks(): unknown | null {
@@ -548,6 +560,39 @@ function ProjectHookToolRow({
       window.alert(error instanceof Error ? error.message : "hooks JSON 解析失败");
       return null;
     }
+  }
+
+  function saveProjectHooks() {
+    const parsed = parseHooks();
+    if (parsed === null || !supportedToolId) return;
+    setSaveOptionsOpen(false);
+    onWriteHooks(supportedToolId, parsed);
+  }
+
+  function saveAndCreateSuite() {
+    const parsed = parseHooks();
+    if (parsed === null || !supportedToolId) return;
+    const name = window.prompt("新 suite name", "");
+    if (!name) return;
+    setSaveOptionsOpen(false);
+    onWriteHooks(supportedToolId, parsed, { name });
+  }
+
+  function saveAndShareSuite() {
+    const parsed = parseHooks();
+    if (parsed === null || !supportedToolId) return;
+    const name = window.prompt("另存到 HookHub 的 suite name", "");
+    if (!name) return;
+    setSaveOptionsOpen(false);
+    onSaveAndShareHooks(supportedToolId, parsed, { name, payloads: {} });
+  }
+
+  function saveAndUpdateSuite() {
+    const parsed = parseHooks();
+    if (parsed === null || !supportedToolId || !tool.binding) return;
+    if (!window.confirm("用当前编辑内容覆盖原 HookHub suite？")) return;
+    setSaveOptionsOpen(false);
+    onSaveAndUpdateSuite(supportedToolId, parsed, tool.binding.suiteId);
   }
 
   if (!supportedToolId) {
@@ -597,101 +642,85 @@ function ProjectHookToolRow({
           <textarea value={hooksJson} disabled={busy || tool.status === "invalid"} onChange={(event) => setHooksJson(event.target.value)} />
         </label>
         <div className="project-hook-action-panel">
-          <div className="project-hook-action-group">
+          <div className="project-hook-action-group project-hook-primary-actions">
             <button className="secondary" type="button" disabled={busy || !tool.configPath} onClick={() => onOpenConfig(supportedToolId, "document")}>
               打开配置文件
-            </button>
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy || tool.status === "invalid"}
-              onClick={() => {
-                const parsed = parseHooks();
-                if (parsed !== null) onWriteHooks(supportedToolId, parsed);
-              }}
-            >
-              保存到项目
             </button>
             <button
               className="primary"
               type="button"
               disabled={busy || tool.status === "invalid"}
-              onClick={() => {
-                const parsed = parseHooks();
-                const name = window.prompt("新 suite name", "");
-                if (parsed !== null && name) onWriteHooks(supportedToolId, parsed, { name });
-              }}
+              aria-expanded={saveOptionsOpen}
+              aria-controls={`project-hook-save-options-${supportedToolId}`}
+              onClick={() => setSaveOptionsOpen((value) => !value)}
             >
-              新建 suite 并应用
-            </button>
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy || tool.status === "invalid" || tool.status === "missing"}
-              onClick={() => {
-                const name = window.prompt("上传到 HookHub 的 suite name", "");
-                if (name) onShareHooks(supportedToolId, { name, payloads: {} });
-              }}
-            >
-              {tool.status === "drifted" ? "另存为新 suite" : "上传到 HookHub"}
+              保存
             </button>
           </div>
-          <div className="project-hook-action-group secondary">
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy || tool.status !== "drifted" || !tool.binding}
-              onClick={() => {
-                if (tool.binding && window.confirm("用当前项目 hooks 覆盖原 HookHub suite？")) {
-                  onApplySuite(supportedToolId, tool.binding.suiteId, { mode: "update-bound-suite-then-overwrite" });
-                }
-              }}
-            >
-              覆盖原 suite
-            </button>
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy || (tool.status !== "outdated" && tool.status !== "missing")}
-              onClick={() => onSyncTool(supportedToolId)}
-            >
-              从 HookHub 同步
-            </button>
-            <button
-              className="secondary"
-              type="button"
-              disabled={busy || tool.status !== "missing" || !tool.binding}
-              onClick={() => {
-                if (window.confirm("移除当前 missing hooks 的 HookHub binding？项目文件不会被修改。")) onRemoveBinding(supportedToolId);
-              }}
-            >
-              移除 binding
-            </button>
+          {saveOptionsOpen ? (
+            <div className="project-hook-save-options" id={`project-hook-save-options-${supportedToolId}`} role="group" aria-label="保存方式">
+              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveProjectHooks}>
+                仅保存到本项目
+              </button>
+              {tool.binding ? (
+                <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndUpdateSuite}>
+                  保存并覆盖原 suite
+                </button>
+              ) : null}
+              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndCreateSuite}>
+                保存并新建 suite 绑定本项目
+              </button>
+              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndShareSuite}>
+                保存并另存到 HookHub
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <details className="project-hook-hub-actions">
+          <summary>从 HookHub 覆盖项目</summary>
+          <div className="project-hook-hub-actions-body">
+            <div className="hookhub-apply-row project-hook-apply-row">
+              <label className="field">
+                选择 suite
+                <select value={suiteId} disabled={busy || compatibleSuites.length === 0} onChange={(event) => setSuiteId(event.target.value)}>
+                  {compatibleSuites.map((suite) => (
+                    <option value={suite.suiteId} key={suite.suiteId}>
+                      {suite.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="primary"
+                type="button"
+                disabled={busy || !suiteId}
+                onClick={() => {
+                  const options = chooseApplyOptions(tool);
+                  if (options !== null) onApplySuite(supportedToolId, suiteId, options);
+                }}
+              >
+                覆盖本项目
+              </button>
+            </div>
+            {tool.binding && (tool.status === "outdated" || tool.status === "missing") ? (
+              <button className="secondary" type="button" disabled={busy} onClick={() => onSyncTool(supportedToolId)}>
+                用已绑定 suite 覆盖项目
+              </button>
+            ) : null}
+            {tool.binding && tool.status === "missing" ? (
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm("移除当前 missing hooks 的 HookHub binding？项目文件不会被修改。")) onRemoveBinding(supportedToolId);
+                }}
+              >
+                移除失效 binding
+              </button>
+            ) : null}
           </div>
-        </div>
-        <div className="hookhub-apply-row project-hook-apply-row">
-          <label className="field">
-            应用 suite
-            <select value={suiteId} disabled={busy || compatibleSuites.length === 0} onChange={(event) => setSuiteId(event.target.value)}>
-              {compatibleSuites.map((suite) => (
-                <option value={suite.suiteId} key={suite.suiteId}>
-                  {suite.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="primary"
-            type="button"
-            disabled={busy || !suiteId}
-            onClick={() => {
-              const options = chooseApplyOptions(tool);
-              if (options !== null) onApplySuite(supportedToolId, suiteId, options);
-            }}
-          >
-            应用
-          </button>
-        </div>
+        </details>
       </div>
     </details>
   );
