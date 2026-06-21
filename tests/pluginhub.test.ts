@@ -726,11 +726,12 @@ describe("PluginHub", () => {
     const installed = installProjectPlugin(db, project, plugin.id, "codex");
     const packageRoot = path.join(projectRoot, "plugins", "claude-only");
     const hooksConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, ".codex", "hooks.json"), "utf8"));
-    const command = hooksConfig.session_start[0].command as string;
+    const hookRule = hooksConfig.SessionStart[0];
+    const hookCommand = hookRule.hooks[0].command as string;
 
     expect(installed).toMatchObject({ requiresConfirmation: false, binding: { privateFileCount: 1 } });
-    expect(command.replace(/\\/g, "/")).toContain(path.join(packageRoot, "src", "hooks", "start.js").replace(/\\/g, "/"));
-    expect(hooksConfig.session_start[0]).toMatchObject({ matcher: "startup", timeout: 5 });
+    expect(hookCommand.replace(/\\/g, "/")).toContain(path.join(packageRoot, "src", "hooks", "start.js").replace(/\\/g, "/"));
+    expect(hookRule).toMatchObject({ matcher: "startup", hooks: [{ type: "command", timeout: 5 }] });
     expect(fs.existsSync(path.join(packageRoot, "src", "hooks", "start.js"))).toBe(true);
     expect(fs.existsSync(path.join(packageRoot, ".claude-plugin", "plugin.json"))).toBe(false);
     expect(fs.existsSync(path.join(packageRoot, ".codex-plugin", "plugin.json"))).toBe(true);

@@ -6,6 +6,7 @@ import {
   convertHookPayloadForTool,
   createHookHubSuite,
   exportHookHubSuite,
+  hookSuitePayloadForTool,
   importHookHubSuiteJson,
   listHookHub,
   listProjectHookState,
@@ -25,17 +26,14 @@ afterEach(() => {
 });
 
 describe("HookHub", () => {
-  it("converts Claude command hook payloads to Codex-style hook payloads", () => {
-    const converted = convertHookPayloadForTool(
-      {
-        PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "npm test", timeout: 10 }] }],
-        SessionStart: [{ hooks: [{ type: "command", command: "node hooks/session-start.js", async: false }] }]
-      },
-      "claude",
-      "codex"
-    );
+  it("converts Claude command hook payloads to Codex native and simple tool hook payloads", () => {
+    const claudePayload = {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "npm test", timeout: 10 }] }],
+      SessionStart: [{ hooks: [{ type: "command", command: "node hooks/session-start.js", async: false }] }]
+    };
 
-    expect(converted).toEqual({
+    expect(convertHookPayloadForTool(claudePayload, "claude", "codex")).toEqual(claudePayload);
+    expect(convertHookPayloadForTool(claudePayload, "claude", "qwen")).toEqual({
       pre: [{ matcher: "Bash", command: "npm test", timeout: 10 }],
       session_start: [{ command: "node hooks/session-start.js", async: false }]
     });
@@ -59,7 +57,43 @@ describe("HookHub", () => {
         "codebuddy",
         "codex"
       )
-    ).toEqual({ pre: [{ matcher: "Bash", command: "npm test", timeout: 10 }] });
+    ).toEqual({ PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "npm test", timeout: 10 }] }] });
+  });
+
+  it("resolves real auto-commit HookHub suites without relying on lossy cross-tool conversion", () => {
+    const claudeAutoCommitPayload = {
+      Stop: [
+        {
+          hooks: [
+            {
+              command: 'cd "$CLAUDE_PROJECT_DIR" && git add -A && git diff --cached --quiet || git commit -m "auto-commit: session end $(date +%Y%m%d_%H%M%S)"',
+              timeout: 30,
+              type: "command"
+            }
+          ]
+        }
+      ]
+    };
+    const codexAutoCommitPayload = {
+      Stop: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\.codex\hooks\codex-autocommit.ps1"`,
+              commandWindows: String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\.codex\hooks\codex-autocommit.ps1"`,
+              statusMessage: "Committing workspace changes",
+              timeout: 120
+            }
+          ]
+        }
+      ]
+    };
+
+    expect(convertHookPayloadForTool(claudeAutoCommitPayload, "claude", "codex")).toEqual(claudeAutoCommitPayload);
+    expect(convertHookPayloadForTool(codexAutoCommitPayload, "codex", "claude")).toBeNull();
+    expect(hookSuitePayloadForTool({ claude: claudeAutoCommitPayload, codex: codexAutoCommitPayload }, "claude")).toEqual(claudeAutoCommitPayload);
+    expect(hookSuitePayloadForTool({ claude: claudeAutoCommitPayload, codex: codexAutoCommitPayload }, "codex")).toEqual(codexAutoCommitPayload);
   });
 
   it("applies and syncs converted Claude hook suites to Qwen", () => {

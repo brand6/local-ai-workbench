@@ -374,11 +374,13 @@ function isProjectHookWritebackToolId(value: unknown): value is Exclude<HookHubS
 
 export function convertHookPayloadForTool(payload: unknown, sourceToolId: HookHubSupportedToolId, targetToolId: HookHubSupportedToolId): unknown | null {
   if (sourceToolId === targetToolId) return payload;
-  if (sourceToolId === "claude" && ["codex", "qwen", "qoder"].includes(targetToolId)) return convertClaudeHookPayloadToSimpleTool(payload);
+  if (sourceToolId === "claude" && targetToolId === "codex") return convertClaudeHookPayloadToCodex(payload);
+  if (sourceToolId === "claude" && ["qwen", "qoder"].includes(targetToolId)) return convertClaudeHookPayloadToSimpleTool(payload);
   if (sourceToolId === "claude" && targetToolId === "kimi") return convertClaudeHookPayloadToKimi(payload);
   if (sourceToolId === "claude" && targetToolId === "codebuddy") return payload;
   if (sourceToolId === "codebuddy" && targetToolId === "claude") return payload;
-  if (sourceToolId === "codebuddy" && ["codex", "qwen", "qoder"].includes(targetToolId)) return convertClaudeHookPayloadToSimpleTool(payload);
+  if (sourceToolId === "codebuddy" && targetToolId === "codex") return convertClaudeHookPayloadToCodex(payload);
+  if (sourceToolId === "codebuddy" && ["qwen", "qoder"].includes(targetToolId)) return convertClaudeHookPayloadToSimpleTool(payload);
   if (sourceToolId === "codebuddy" && targetToolId === "kimi") return convertClaudeHookPayloadToKimi(payload);
   if (["codex", "qwen", "qoder"].includes(sourceToolId) && targetToolId === "kimi") return convertSimpleHookPayloadToKimi(payload);
   if (sourceToolId === "kimi" && ["codex", "qwen", "qoder"].includes(targetToolId)) return convertKimiHookPayloadToSimpleTool(payload);
@@ -462,6 +464,10 @@ function suiteInputWithPayload(
     ...(input.requiredEnv !== undefined ? { requiredEnv: input.requiredEnv } : {}),
     payloads: { [toolId]: hooks }
   };
+}
+
+function convertClaudeHookPayloadToCodex(payload: unknown): unknown | null {
+  return isRecord(payload) ? payload : null;
 }
 
 function convertClaudeHookPayloadToSimpleTool(payload: unknown): unknown | null {
