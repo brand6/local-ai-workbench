@@ -726,7 +726,7 @@ describe("PluginHub", () => {
     const installed = installProjectPlugin(db, project, plugin.id, "codex");
     const packageRoot = path.join(projectRoot, "plugins", "claude-only");
     const hooksConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, ".codex", "hooks.json"), "utf8"));
-    const hookRule = hooksConfig.SessionStart[0];
+    const hookRule = hooksConfig.hooks.SessionStart[0];
     const hookCommand = hookRule.hooks[0].command as string;
 
     expect(installed).toMatchObject({ requiresConfirmation: false, binding: { privateFileCount: 1 } });

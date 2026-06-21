@@ -1958,7 +1958,7 @@ function writePluginHooksToNativePackage(database: AppDatabase, plugin: PluginHu
   if (hooks.length === 0) return;
   const merged = mergeHookPayloads(hooks);
   const hooksPath = safeJoin(plan.packageRoot, path.join("hooks", "hooks.json"));
-  writeJsonObject(hooksPath, isRecord(merged) ? merged : { hooks: merged });
+  writeJsonObject(hooksPath, plan.toolId === "codex" ? { hooks: merged } : isRecord(merged) ? merged : { hooks: merged });
 }
 
 function ensureNativePluginManifest(plugin: PluginHubPlugin, plan: NativePackageInstallPlan): void {
@@ -2699,11 +2699,7 @@ function writePluginHooksSection(toolId: ToolId, configPath: string, hooks: unkn
     return;
   }
   const current = readPluginHookConfig(toolId, configPath);
-  const base = { ...current.value };
-  if (toolId === "codex" && !Object.prototype.hasOwnProperty.call(base, "hooks") && Object.keys(base).length === 0) {
-    fs.writeFileSync(configPath, `${stableJson(hooks, 2)}\n`, "utf8");
-    return;
-  }
+  const base = toolId === "codex" && !Object.prototype.hasOwnProperty.call(current.value, "hooks") ? {} : { ...current.value };
   base.hooks = hooks;
   fs.writeFileSync(configPath, `${stableJson(base, 2)}\n`, "utf8");
 }

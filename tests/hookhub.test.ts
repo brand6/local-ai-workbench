@@ -13,7 +13,8 @@ import {
   removeProjectHookBinding,
   shareProjectHooksToHookHub,
   syncHookHubSuiteToEnabledProjects,
-  updateHookHubSuite
+  updateHookHubSuite,
+  writeProjectHooks
 } from "../src/server/hookhub/hookhub.js";
 import { AppDatabase } from "../src/server/storage/database.js";
 import { cleanup, testDir } from "./helpers.js";
@@ -129,6 +130,40 @@ describe("HookHub", () => {
     expect(sync.updated.map((item) => item.toolId)).toEqual(["qwen"]);
     expect(JSON.parse(fs.readFileSync(configPath, "utf8")).hooks).toEqual({ pre: [{ matcher: "Bash", command: "npm run lint" }] });
     expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "qwen")).toMatchObject({ status: "current" });
+    db.close();
+  });
+
+  it("updates a bound suite from current project hooks without reapplying stale payload", () => {
+    directory = testDir("hookhub-update-bound-suite-current-hooks");
+    const db = new AppDatabase(directory);
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    const project = db.addProject(projectRoot).project;
+    db.replaceProjectToolTargets(project.id, ["codex"]);
+    const oldHooks = { Stop: [{ hooks: [{ type: "command", command: "old-command", timeout: 30 }] }] };
+    const currentHooks = { Stop: [{ hooks: [{ type: "command", command: "current-command", timeout: 120 }] }] };
+    const suite = createHookHubSuite(db, { name: "Codex auto commit", payloads: { codex: oldHooks } });
+
+    applyHookHubSuiteToProject(db, project, "codex", suite.suiteId);
+    const firstConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, ".codex", "hooks.json"), "utf8"));
+    expect(firstConfig.hooks).toEqual(oldHooks);
+    expect(firstConfig.Stop).toBeUndefined();
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")?.status).toBe("current");
+
+    fs.writeFileSync(path.join(projectRoot, ".codex", "hooks.json"), JSON.stringify(oldHooks, null, 2), "utf8");
+    writeProjectHooks(db, project, "codex", currentHooks);
+    const rewrittenConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, ".codex", "hooks.json"), "utf8"));
+    expect(rewrittenConfig.hooks).toEqual(currentHooks);
+    expect(rewrittenConfig.Stop).toBeUndefined();
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")?.status).toBe("drifted");
+
+    const result = applyHookHubSuiteToProject(db, project, "codex", suite.suiteId, { mode: "update-bound-suite-then-overwrite" });
+    const config = JSON.parse(fs.readFileSync(path.join(projectRoot, ".codex", "hooks.json"), "utf8"));
+
+    expect(result.suite.payloads.codex).toEqual(currentHooks);
+    expect(db.getHookHubSuite(suite.suiteId)?.payloads.codex).toEqual(currentHooks);
+    expect(config.hooks).toEqual(currentHooks);
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")?.status).toBe("current");
     db.close();
   });
 

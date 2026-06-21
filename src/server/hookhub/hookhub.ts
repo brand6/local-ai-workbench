@@ -272,9 +272,9 @@ export function applyHookHubSuiteToProject(
   ensureProjectToolEnabled(database, project, toolId, options.config);
   const suite = database.getHookHubSuite(suiteId);
   if (!suite) throw new Error("HookHub suite 不存在");
-  const resolvedPayload = resolveHookSuitePayloadForTool(suite.payloads, toolId);
+  let suiteToApply = suite;
+  let resolvedPayload = resolveHookSuitePayloadForTool(suiteToApply.payloads, toolId);
   if (!resolvedPayload) throw new Error("该 suite 没有目标工具 payload，也没有可转换 payload");
-  const payload = resolvedPayload.payload;
 
   const existingBinding = database.getProjectHookBinding(project.id, project.rootPath, toolId);
   const currentState = projectHookToolState(
@@ -286,6 +286,12 @@ export function applyHookHubSuiteToProject(
   if (currentState.status === "invalid") throw new Error(currentState.error ?? "目标 hooks 配置无效");
   ensureReplacementMode(database, currentState, suite, options);
   preserveCurrentHooksIfRequested(database, currentState, options);
+  if (options.mode === "update-bound-suite-then-overwrite" && currentState.binding?.suiteId === suite.suiteId) {
+    suiteToApply = database.getHookHubSuite(suite.suiteId) ?? suite;
+    resolvedPayload = resolveHookSuitePayloadForTool(suiteToApply.payloads, toolId);
+    if (!resolvedPayload) throw new Error("该 suite 没有目标工具 payload，也没有可转换 payload");
+  }
+  const payload = resolvedPayload.payload;
 
   const configPath = currentState.configPath ?? hookConfigPath(project.rootPath, toolId);
   const backup = protectBeforeReplacement(project.rootPath, configPath, toolId, options);
@@ -305,7 +311,7 @@ export function applyHookHubSuiteToProject(
     projectId: project.id,
     targetRootPath: project.rootPath,
     toolId,
-    suite,
+    suite: suiteToApply,
     binding,
     configPath,
     status: "current",
@@ -910,11 +916,12 @@ function writeHooksSection(toolId: HookHubSupportedToolId, configPath: string, h
   }
   const container = readJsonContainer(configPath);
   if (container.error) throw new Error(container.error);
-  const base = isRecord(container.value) ? { ...container.value } : {};
-  if (toolId === "codex" && !Object.prototype.hasOwnProperty.call(base, "hooks") && Object.keys(base).length === 0) {
-    fs.writeFileSync(configPath, `${stableJson(hooks, 2)}\n`, "utf8");
-    return;
-  }
+  const base =
+    toolId === "codex" && isRecord(container.value) && !Object.prototype.hasOwnProperty.call(container.value, "hooks")
+      ? {}
+      : isRecord(container.value)
+        ? { ...container.value }
+        : {};
   base.hooks = hooks;
   fs.writeFileSync(configPath, `${stableJson(base, 2)}\n`, "utf8");
 }
