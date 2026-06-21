@@ -62,6 +62,42 @@ describe("HookHub", () => {
     ).toEqual({ pre: [{ matcher: "Bash", command: "npm test", timeout: 10 }] });
   });
 
+  it("applies and syncs converted Claude hook suites to Qwen", () => {
+    directory = testDir("hookhub-qwen-converted-claude");
+    const db = new AppDatabase(directory);
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    const project = db.addProject(projectRoot).project;
+    db.replaceProjectToolTargets(project.id, ["qwen"]);
+    const suite = createHookHubSuite(db, {
+      name: "Claude 来源检查",
+      payloads: {
+        claude: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "npm test", timeout: 10 }] }] }
+      }
+    });
+
+    const applied = applyHookHubSuiteToProject(db, project, "qwen", suite.suiteId);
+    const configPath = path.join(projectRoot, ".qwen", "settings.json");
+
+    expect(applied).toMatchObject({ toolId: "qwen", status: "current", configPath });
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8")).hooks).toEqual({ pre: [{ matcher: "Bash", command: "npm test", timeout: 10 }] });
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "qwen")).toMatchObject({ status: "current" });
+
+    const updatedSuite = updateHookHubSuite(db, suite.suiteId, {
+      payloads: {
+        ...suite.payloads,
+        claude: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "npm run lint" }] }] }
+      }
+    });
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "qwen")).toMatchObject({ status: "outdated" });
+
+    const sync = syncHookHubSuiteToEnabledProjects(db, updatedSuite.suiteId);
+    expect(sync.updated.map((item) => item.toolId)).toEqual(["qwen"]);
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8")).hooks).toEqual({ pre: [{ matcher: "Bash", command: "npm run lint" }] });
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "qwen")).toMatchObject({ status: "current" });
+    db.close();
+  });
+
   it("marks Kimi project hooks unsupported because Kimi has no project-level hook config", () => {
     directory = testDir("hookhub-kimi-project-state");
     const db = new AppDatabase(directory);

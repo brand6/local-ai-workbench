@@ -272,8 +272,9 @@ export function applyHookHubSuiteToProject(
   ensureProjectToolEnabled(database, project, toolId, options.config);
   const suite = database.getHookHubSuite(suiteId);
   if (!suite) throw new Error("HookHub suite 不存在");
-  const payload = suite.payloads[toolId];
-  if (payload === undefined) throw new Error("该 suite 没有目标工具 payload");
+  const resolvedPayload = resolveHookSuitePayloadForTool(suite.payloads, toolId);
+  if (!resolvedPayload) throw new Error("该 suite 没有目标工具 payload，也没有可转换 payload");
+  const payload = resolvedPayload.payload;
 
   const existingBinding = database.getProjectHookBinding(project.id, project.rootPath, toolId);
   const currentState = projectHookToolState(
@@ -381,6 +382,31 @@ export function convertHookPayloadForTool(payload: unknown, sourceToolId: HookHu
   if (sourceToolId === "codebuddy" && targetToolId === "kimi") return convertClaudeHookPayloadToKimi(payload);
   if (["codex", "qwen", "qoder"].includes(sourceToolId) && targetToolId === "kimi") return convertSimpleHookPayloadToKimi(payload);
   if (sourceToolId === "kimi" && ["codex", "qwen", "qoder"].includes(targetToolId)) return convertKimiHookPayloadToSimpleTool(payload);
+  return null;
+}
+
+interface HookSuitePayloadResolution {
+  payload: unknown;
+}
+
+export function hookSuitePayloadForTool(payloads: Partial<Record<HookHubSupportedToolId, unknown>>, targetToolId: HookHubSupportedToolId): unknown | null {
+  return resolveHookSuitePayloadForTool(payloads, targetToolId)?.payload ?? null;
+}
+
+function resolveHookSuitePayloadForTool(
+  payloads: Partial<Record<HookHubSupportedToolId, unknown>>,
+  targetToolId: HookHubSupportedToolId
+): HookSuitePayloadResolution | null {
+  const direct = payloads[targetToolId];
+  if (direct !== undefined) return { payload: direct };
+  const sourceOrder: HookHubSupportedToolId[] = ["claude", "codebuddy", "codex", "qwen", "qoder", "kimi"];
+  for (const sourceToolId of sourceOrder) {
+    if (sourceToolId === targetToolId) continue;
+    const source = payloads[sourceToolId];
+    if (source === undefined) continue;
+    const converted = convertHookPayloadForTool(source, sourceToolId, targetToolId);
+    if (converted !== null) return { payload: converted };
+  }
   return null;
 }
 
@@ -517,7 +543,7 @@ function projectHookToolState(project: Project, toolId: HookHubSupportedToolId, 
   const read = readProjectHooks(project, toolId, binding?.configPath ?? null);
   const resolvedSuite = suite ?? (binding ? null : null);
   const currentSuite = resolvedSuite ?? null;
-  const payload = currentSuite?.payloads[toolId];
+  const payloadResolution = currentSuite ? resolveHookSuitePayloadForTool(currentSuite.payloads, toolId) : null;
   let status: HookHubProjectStatus = "missing";
   let reason: string | null = null;
 
@@ -528,12 +554,12 @@ function projectHookToolState(project: Project, toolId: HookHubSupportedToolId, 
     if (!read.hasHooks) {
       status = "missing";
       reason = "binding 仍存在，但项目 hooks section 已缺失";
-    } else if (!currentSuite || payload === undefined) {
+    } else if (!currentSuite || !payloadResolution) {
       status = "missing";
-      reason = "binding 指向的 suite 或工具 payload 已不存在";
+      reason = "binding 指向的 suite 或可转换工具 payload 已不存在";
     } else {
       const currentFingerprint = hooksFingerprint(read.hooks);
-      const suiteFingerprint = hooksFingerprint(payload);
+      const suiteFingerprint = hooksFingerprint(payloadResolution.payload);
       if (currentFingerprint !== binding.appliedFingerprint) {
         status = "drifted";
         reason = "项目 hooks 和上次应用内容不一致";

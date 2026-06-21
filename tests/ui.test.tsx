@@ -2495,6 +2495,52 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.openProjectHookConfig).toHaveBeenCalledWith(project.id, "claude", childRoot, "document"));
   });
 
+  it("offers Claude-only hook suites for Qwen project targets", async () => {
+    const project = projectFixture("E:\\repo");
+    const hookState = projectHookStateFixture(project);
+    hookState.tools = [
+      ...hookState.tools,
+      {
+        projectId: project.id,
+        targetRootPath: project.rootPath,
+        toolId: "qwen",
+        label: "Qwen",
+        supported: true,
+        configPath: `${project.rootPath}\\.qwen\\settings.json`,
+        scope: "project",
+        status: "missing",
+        hooks: null,
+        hooksSummary: "无 hooks",
+        reason: "未配置 hooks",
+        error: null,
+        binding: null,
+        suite: null,
+        discovery: []
+      }
+    ];
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+    clientMock.projectHooks.mockResolvedValue(hookState);
+
+    render(<App />);
+
+    await screen.findByText("repo");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("old（根目录）");
+    fireEvent.click(screen.getByRole("button", { name: "Hooks" }));
+
+    const panel = await screen.findByRole("complementary", { name: "项目 Hooks 管理" });
+    const qwenHookRow = within(panel).getByText("Qwen").closest("details") as HTMLElement;
+    fireEvent.click(within(qwenHookRow).getByText("Qwen").closest("summary") as HTMLElement);
+
+    expect(within(qwenHookRow).getByLabelText("应用 suite")).toHaveValue("suite-1");
+    const applyButton = within(qwenHookRow).getByRole("button", { name: "应用" });
+    await waitFor(() => expect(applyButton).not.toBeDisabled());
+    fireEvent.click(applyButton);
+
+    await waitFor(() => expect(clientMock.applyHookHubSuite).toHaveBeenCalledWith(project.id, "qwen", "suite-1", project.rootPath, { mode: "overwrite" }));
+  });
+
   it("opens project CLI management for a custom CodeGraph CLI on the selected child group", async () => {
     const project = projectFixture("E:\\repo");
     const childRoot = "E:\\repo\\packages\\app";

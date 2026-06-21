@@ -532,7 +532,7 @@ function ProjectHookToolRow({
   const [hooksJson, setHooksJson] = useState(() => JSON.stringify(tool.hooks ?? {}, null, 2));
   const [suiteId, setSuiteId] = useState("");
   const compatibleSuites = useMemo(
-    () => (supportedToolId ? suites.filter((suite) => suite.payloads[supportedToolId] !== undefined) : []),
+    () => (supportedToolId ? suites.filter((suite) => suiteHasHookPayloadForTool(suite, supportedToolId)) : []),
     [supportedToolId, suites]
   );
 
@@ -1148,6 +1148,21 @@ function suiteDraftFromSuite(suite: HookHubSuite): SuiteDraft {
 
 function isHookHubSupportedToolId(value: string): value is HookHubSupportedToolId {
   return value === "claude" || value === "codex" || value === "qwen" || value === "qoder" || value === "kimi" || value === "codebuddy";
+}
+
+function suiteHasHookPayloadForTool(suite: HookHubSuite, targetToolId: HookHubSupportedToolId): boolean {
+  if (suite.payloads[targetToolId] !== undefined) return true;
+  return supportedToolIds.some((sourceToolId) => sourceToolId !== targetToolId && suite.payloads[sourceToolId] !== undefined && canConvertHookPayload(sourceToolId, targetToolId));
+}
+
+function canConvertHookPayload(sourceToolId: HookHubSupportedToolId, targetToolId: HookHubSupportedToolId): boolean {
+  if (sourceToolId === targetToolId) return true;
+  if ((sourceToolId === "claude" || sourceToolId === "codebuddy") && ["codex", "qwen", "qoder", "kimi"].includes(targetToolId)) return true;
+  if (sourceToolId === "claude" && targetToolId === "codebuddy") return true;
+  if (sourceToolId === "codebuddy" && targetToolId === "claude") return true;
+  if (["codex", "qwen", "qoder"].includes(sourceToolId) && targetToolId === "kimi") return true;
+  if (sourceToolId === "kimi" && ["codex", "qwen", "qoder"].includes(targetToolId)) return true;
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

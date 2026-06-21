@@ -37,6 +37,8 @@ import { candidateSortKey, isPathInsideOrEqual, isStrictChildPath, normalizeFsPa
 import { nowIso } from "../core/time.js";
 
 type Row = Record<string, unknown>;
+const TRANSIENT_PROJECT_GROUP_ROOTS = new Set([".tmp"]);
+
 
 export interface AppDatabaseOptions {
   busyTimeoutMs?: number;
@@ -2030,7 +2032,9 @@ export class AppDatabase {
     return this.db
       .prepare(`SELECT * FROM sessions WHERE ${where.join(" AND ")} ORDER BY updated_at DESC`)
       .all(...params)
-      .map((row) => this.sessionFromRow(row));
+      .map((row) => this.sessionFromRow(row))
+      .filter((session) =>
+        session.normalizedCwd !== null && isVisibleProjectSessionCwd(project.normalizedRootPath, session.normalizedCwd));
   }
 
   createProjectDetail(projectId: string, query = "", options: { includeSessions?: boolean } = {}) {
@@ -2177,9 +2181,11 @@ export class AppDatabase {
   private projectFromRow(row: Row, sessions = this.listSessions()): Project {
     const rootPath = String(row.root_path);
     const normalizedRootPath = String(row.normalized_root_path);
-    const sessionCount = sessions.filter((session) => session.normalizedCwd && isPathInsideOrEqual(normalizedRootPath, session.normalizedCwd)).length;
+    const visibleSessions = sessions.filter((session) =>
+      session.normalizedCwd !== null && isVisibleProjectSessionCwd(normalizedRootPath, session.normalizedCwd));
+    const sessionCount = visibleSessions.length;
     const childGroupCount = new Set(
-      sessions
+      visibleSessions
         .filter((session) => session.normalizedCwd && isStrictChildPath(normalizedRootPath, session.normalizedCwd))
         .map((session) => session.normalizedCwd)
     ).size;
@@ -2631,12 +2637,27 @@ function compareNullableIsoDescNullsLast(a: string | null, b: string | null): nu
   return 0;
 }
 
+function isVisibleProjectSessionCwd(normalizedRootPath: string, normalizedCwd: string): boolean {
+  return isPathInsideOrEqual(normalizedRootPath, normalizedCwd) && !isTransientProjectGroupPath(normalizedRootPath, normalizedCwd);
+}
+
+function isTransientProjectGroupPath(normalizedRootPath: string, normalizedCwd: string): boolean {
+  if (!isStrictChildPath(normalizedRootPath, normalizedCwd)) return false;
+  const firstSegment = path
+    .relative(normalizedRootPath, normalizedCwd)
+    .split(/[\\/]+/)
+    .find((segment) => segment.length > 0)
+    ?.toLowerCase();
+
+  return firstSegment !== undefined && TRANSIENT_PROJECT_GROUP_ROOTS.has(firstSegment);
+}
+
 function escapeSqlLike(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
 function latestSessionActivityForProject(normalizedRootPath: string, sessions: SessionEntry[]): string | null {
-  return sessions.find((session) => session.normalizedCwd && isPathInsideOrEqual(normalizedRootPath, session.normalizedCwd))?.updatedAt ?? null;
+  return sessions.find((session) => session.normalizedCwd && isVisibleProjectSessionCwd(normalizedRootPath, session.normalizedCwd))?.updatedAt ?? null;
 }
 
 function encodeClaudeProjectPath(input: string): string {

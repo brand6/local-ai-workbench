@@ -103,6 +103,57 @@ describe("API", () => {
     });
   });
 
+  it("does not surface transient project .tmp sessions as child groups", async () => {
+    directory = testDir("api-project-transient-tmp-sessions");
+    const projectRoot = path.join(directory, "repo");
+    const tmpSandboxRoot = path.join(projectRoot, ".tmp", "codex-stop-hook-engine-test-3561ad9f0be544db87ec36a1058c3a0d");
+    fs.mkdirSync(tmpSandboxRoot, { recursive: true });
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+
+    const added = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: true })
+      .expect(201);
+
+    const projectId = added.body.project.id as string;
+    context.database().upsertSession(sessionEntry({
+      id: "codex:api-project-root",
+      toolId: "codex",
+      nativeSessionId: "api-project-root",
+      originalCwd: projectRoot,
+      normalizedCwd: projectRoot.toLowerCase(),
+      sourceFile: path.join(directory, "codex-root.jsonl"),
+      sourceFormat: "codex-jsonl",
+      title: "根目录会话"
+    }));
+    context.database().upsertSession(sessionEntry({
+      id: "codex:api-project-tmp-sandbox",
+      toolId: "codex",
+      nativeSessionId: "api-project-tmp-sandbox",
+      originalCwd: tmpSandboxRoot,
+      normalizedCwd: tmpSandboxRoot.toLowerCase(),
+      sourceFile: path.join(directory, "codex-tmp-sandbox.jsonl"),
+      sourceFormat: "codex-jsonl",
+      title: "临时沙箱会话"
+    }));
+
+    const detail = await request(app)
+      .get(`/api/projects/${projectId}/detail`)
+      .expect(200);
+    expect(detail.body.groups).toHaveLength(1);
+    expect(detail.body.groups[0]).toMatchObject({
+      isRoot: true,
+      sessionCount: 1
+    });
+
+    const list = await request(app).get("/api/projects").expect(200);
+    expect(list.body[0]).toMatchObject({
+      sessionCount: 1,
+      childGroupCount: 0
+    });
+  });
+
   it("returns available CLI tools plus non-CLI project config targets", async () => {
     directory = testDir("api-project-tool-targets-installed-only");
     const projectRoot = path.join(directory, "repo");
