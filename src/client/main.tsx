@@ -1073,10 +1073,8 @@ function App() {
           busy={busy}
           onClose={() => setProjectHooksPanelOpen(false)}
           onWriteHooks={(toolId, hooks, input) => void runAction(() => writeProjectHooks(toolId, hooks, input))}
-          onSaveAndShareHooks={(toolId, hooks, input) => void runAction(() => saveAndShareProjectHooks(toolId, hooks, input))}
           onSaveAndUpdateSuite={(toolId, hooks, suiteId) => void runAction(() => saveAndUpdateBoundHookSuite(toolId, hooks, suiteId))}
           onApplySuite={(toolId, suiteId, options) => void runAction(() => applyHookHubSuite(toolId, suiteId, options))}
-          onSyncTool={(toolId) => void runAction(() => syncProjectHookTool(toolId))}
           onOpenConfig={(toolId, target) => void runAction(() => openProjectHookConfig(toolId, target))}
           onRemoveBinding={(toolId) => void runAction(() => removeProjectHookBinding(toolId))}
           onSyncAll={() => void runAction(syncProjectHooks)}
@@ -2084,16 +2082,7 @@ function App() {
     const targetRootPath = projectHookTargetRoot ?? undefined;
     await client.writeProjectHooks(selectedProjectId, toolId, hooks, input, targetRootPath);
     await Promise.all([refreshProjectHooksPanel(), loadHookHub()]);
-    setMessage(input.name ? "项目 hooks 已创建 suite 并应用" : "项目 hooks 已保存");
-  }
-
-  async function saveAndShareProjectHooks(toolId: HookHubSupportedToolId, hooks: unknown, input: HookHubSuiteInput) {
-    if (!selectedProjectId) return;
-    const targetRootPath = projectHookTargetRoot ?? undefined;
-    await client.writeProjectHooks(selectedProjectId, toolId, hooks, {}, targetRootPath);
-    await client.shareProjectHooks(selectedProjectId, toolId, input, targetRootPath);
-    await Promise.all([refreshProjectHooksPanel(), loadHookHub()]);
-    setMessage("项目 hooks 已保存并另存到 HookHub");
+    setMessage(input.name ? "项目 hooks 已另存为新 suite 并绑定" : "hooks 已写回配置文件");
   }
 
   async function saveAndUpdateBoundHookSuite(toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) {
@@ -2102,7 +2091,7 @@ function App() {
     await client.writeProjectHooks(selectedProjectId, toolId, hooks, {}, targetRootPath);
     const result = await client.applyHookHubSuite(selectedProjectId, toolId, suiteId, targetRootPath, { mode: "update-bound-suite-then-overwrite" });
     await Promise.all([refreshProjectHooksPanel(), loadHookHub()]);
-    setMessage(result.warnings.length ? "项目 hooks 已保存并覆盖原 suite：" + result.warnings.join("；") : "项目 hooks 已保存并覆盖原 suite");
+    setMessage(result.warnings.length ? "当前 hooks 已覆盖原 suite：" + result.warnings.join("；") : "当前 hooks 已覆盖原 suite");
   }
 
   async function openProjectHookConfig(toolId: HookHubSupportedToolId, target: SkillHubOpenTarget) {
@@ -2124,12 +2113,6 @@ function App() {
     setMessage(result.warnings.length ? `HookHub suite 已应用：${result.warnings.join("；")}` : "HookHub suite 已应用");
   }
 
-  async function syncProjectHookTool(toolId: HookHubSupportedToolId) {
-    if (!selectedProjectId) return;
-    await client.syncProjectHookTool(selectedProjectId, toolId, projectHookTargetRoot ?? undefined);
-    await refreshProjectHooksPanel();
-    setMessage("项目 hooks 已用已绑定 suite 覆盖");
-  }
 
   async function removeProjectHookBinding(toolId: HookHubSupportedToolId) {
     if (!selectedProjectId) return;

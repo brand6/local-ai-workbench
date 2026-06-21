@@ -1417,7 +1417,7 @@ label,
 }
 
 .project-hook-action-group,
-.project-hook-save-options {
+.project-hook-save-followup {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
   gap: 8px;
@@ -1449,7 +1449,7 @@ label,
 }
 
 .project-hook-action-group button,
-.project-hook-save-options button,
+.project-hook-save-followup button,
 .project-hook-hub-actions-body > button,
 .project-hook-apply-row button {
   width: 100%;

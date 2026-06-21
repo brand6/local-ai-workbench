@@ -565,7 +565,6 @@ function projectHookToolState(project: Project, toolId: HookHubSupportedToolId, 
         reason = "项目 hooks 和上次应用内容不一致";
       } else if (suiteFingerprint !== binding.appliedFingerprint) {
         status = "outdated";
-        reason = "HookHub suite 已更新";
       } else {
         status = "current";
       }

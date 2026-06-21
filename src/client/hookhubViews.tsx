@@ -306,10 +306,8 @@ export function ProjectHooksPanel({
   busy,
   onClose,
   onWriteHooks,
-  onSaveAndShareHooks,
   onSaveAndUpdateSuite,
   onApplySuite,
-  onSyncTool,
   onOpenConfig,
   onRemoveBinding,
   onSyncAll
@@ -318,10 +316,8 @@ export function ProjectHooksPanel({
   busy: boolean;
   onClose: () => void;
   onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
-  onSaveAndShareHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input: HookHubSuiteInput) => void;
   onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
-  onSyncTool: (toolId: HookHubSupportedToolId) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
   onRemoveBinding: (toolId: HookHubSupportedToolId) => void;
   onSyncAll: () => void;
@@ -356,10 +352,8 @@ export function ProjectHooksPanel({
                 suites={state.suites}
                 busy={busy}
                 onWriteHooks={onWriteHooks}
-                onSaveAndShareHooks={onSaveAndShareHooks}
                 onSaveAndUpdateSuite={onSaveAndUpdateSuite}
                 onApplySuite={onApplySuite}
-                onSyncTool={onSyncTool}
                 onOpenConfig={onOpenConfig}
                 onRemoveBinding={onRemoveBinding}
               />
@@ -515,10 +509,8 @@ function ProjectHookToolRow({
   suites,
   busy,
   onWriteHooks,
-  onSaveAndShareHooks,
   onSaveAndUpdateSuite,
   onApplySuite,
-  onSyncTool,
   onOpenConfig,
   onRemoveBinding
 }: {
@@ -526,10 +518,8 @@ function ProjectHookToolRow({
   suites: HookHubSuite[];
   busy: boolean;
   onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
-  onSaveAndShareHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input: HookHubSuiteInput) => void;
   onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
-  onSyncTool: (toolId: HookHubSupportedToolId) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
   onRemoveBinding: (toolId: HookHubSupportedToolId) => void;
 }) {
@@ -540,7 +530,6 @@ function ProjectHookToolRow({
   );
   const [hooksJson, setHooksJson] = useState(() => JSON.stringify(tool.hooks ?? {}, null, 2));
   const [suiteId, setSuiteId] = useState(() => compatibleSuites[0]?.suiteId ?? "");
-  const [saveOptionsOpen, setSaveOptionsOpen] = useState(false);
   const didSyncAfterMount = useRef(false);
 
   useEffect(() => {
@@ -550,7 +539,6 @@ function ProjectHookToolRow({
     }
     setHooksJson(JSON.stringify(tool.hooks ?? {}, null, 2));
     setSuiteId(compatibleSuites[0]?.suiteId ?? "");
-    setSaveOptionsOpen(false);
   }, [compatibleSuites, tool.hooks]);
 
   function parseHooks(): unknown | null {
@@ -565,35 +553,27 @@ function ProjectHookToolRow({
   function saveProjectHooks() {
     const parsed = parseHooks();
     if (parsed === null || !supportedToolId) return;
-    setSaveOptionsOpen(false);
     onWriteHooks(supportedToolId, parsed);
   }
 
-  function saveAndCreateSuite() {
+  function saveAsNewBoundSuite() {
     const parsed = parseHooks();
     if (parsed === null || !supportedToolId) return;
     const name = window.prompt("新 suite name", "");
     if (!name) return;
-    setSaveOptionsOpen(false);
     onWriteHooks(supportedToolId, parsed, { name });
-  }
-
-  function saveAndShareSuite() {
-    const parsed = parseHooks();
-    if (parsed === null || !supportedToolId) return;
-    const name = window.prompt("另存到 HookHub 的 suite name", "");
-    if (!name) return;
-    setSaveOptionsOpen(false);
-    onSaveAndShareHooks(supportedToolId, parsed, { name, payloads: {} });
   }
 
   function saveAndUpdateSuite() {
     const parsed = parseHooks();
     if (parsed === null || !supportedToolId || !tool.binding) return;
-    if (!window.confirm("用当前编辑内容覆盖原 HookHub suite？")) return;
-    setSaveOptionsOpen(false);
+    if (!window.confirm("用当前项目 hooks 覆盖原 HookHub suite？")) return;
     onSaveAndUpdateSuite(supportedToolId, parsed, tool.binding.suiteId);
   }
+
+  const canUpdateBoundSuite = tool.status === "drifted" && Boolean(tool.binding);
+  const canSaveAsNewSuite = tool.status === "drifted" || tool.status === "unmanaged";
+  const showHookHubSaveActions = canUpdateBoundSuite || canSaveAsNewSuite;
 
   if (!supportedToolId) {
     return (
@@ -646,38 +626,27 @@ function ProjectHookToolRow({
             <button className="secondary" type="button" disabled={busy || !tool.configPath} onClick={() => onOpenConfig(supportedToolId, "document")}>
               打开配置文件
             </button>
-            <button
-              className="primary"
-              type="button"
-              disabled={busy || tool.status === "invalid"}
-              aria-expanded={saveOptionsOpen}
-              aria-controls={`project-hook-save-options-${supportedToolId}`}
-              onClick={() => setSaveOptionsOpen((value) => !value)}
-            >
-              保存
+            <button className="primary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveProjectHooks}>
+              写回配置文件
             </button>
           </div>
-          {saveOptionsOpen ? (
-            <div className="project-hook-save-options" id={`project-hook-save-options-${supportedToolId}`} role="group" aria-label="保存方式">
-              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveProjectHooks}>
-                仅保存到本项目
-              </button>
-              {tool.binding ? (
+          {showHookHubSaveActions ? (
+            <div className="project-hook-save-followup" role="group" aria-label="HookHub 保存动作">
+              {canUpdateBoundSuite ? (
                 <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndUpdateSuite}>
-                  保存并覆盖原 suite
+                  覆盖原 suite
                 </button>
               ) : null}
-              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndCreateSuite}>
-                保存并新建 suite 绑定本项目
-              </button>
-              <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndShareSuite}>
-                保存并另存到 HookHub
-              </button>
+              {canSaveAsNewSuite ? (
+                <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAsNewBoundSuite}>
+                  另存为新 suite 并绑定
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
         <details className="project-hook-hub-actions">
-          <summary>从 HookHub 覆盖项目</summary>
+          <summary>用 HookHub suite 覆盖 hooks</summary>
           <div className="project-hook-hub-actions-body">
             <div className="hookhub-apply-row project-hook-apply-row">
               <label className="field">
@@ -699,14 +668,9 @@ function ProjectHookToolRow({
                   if (options !== null) onApplySuite(supportedToolId, suiteId, options);
                 }}
               >
-                覆盖本项目
+                覆盖 hooks 配置
               </button>
             </div>
-            {tool.binding && (tool.status === "outdated" || tool.status === "missing") ? (
-              <button className="secondary" type="button" disabled={busy} onClick={() => onSyncTool(supportedToolId)}>
-                用已绑定 suite 覆盖项目
-              </button>
-            ) : null}
             {tool.binding && tool.status === "missing" ? (
               <button
                 className="secondary"
@@ -1211,7 +1175,7 @@ function requiredEnvInput(value: unknown): string[] {
 function statusLabel(status: HookHubProjectStatus): string {
   const labels: Record<HookHubProjectStatus, string> = {
     current: "current",
-    outdated: "outdated",
+    outdated: "有更新",
     drifted: "drifted",
     missing: "missing",
     unmanaged: "unmanaged",
