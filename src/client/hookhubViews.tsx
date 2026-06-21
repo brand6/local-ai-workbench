@@ -14,6 +14,8 @@ import type {
 
 const supportedToolIds: HookHubSupportedToolId[] = ["claude", "codex", "qwen", "qoder", "kimi", "codebuddy"];
 
+type ProjectHookWriteOptions = { silent?: boolean };
+
 export function HookHubPage({
   hookhub,
   query,
@@ -315,7 +317,7 @@ export function ProjectHooksPanel({
   state: ProjectHookState | null;
   busy: boolean;
   onClose: () => void;
-  onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
+  onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>, options?: ProjectHookWriteOptions) => void;
   onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
@@ -517,7 +519,7 @@ function ProjectHookToolRow({
   tool: ProjectHookToolState;
   suites: HookHubSuite[];
   busy: boolean;
-  onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>) => void;
+  onWriteHooks: (toolId: HookHubSupportedToolId, hooks: unknown, input?: Partial<HookHubSuiteInput>, options?: ProjectHookWriteOptions) => void;
   onSaveAndUpdateSuite: (toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) => void;
   onApplySuite: (toolId: HookHubSupportedToolId, suiteId: string, options?: ApplyPromptResult) => void;
   onOpenConfig: (toolId: HookHubSupportedToolId, target: "document" | "folder") => void;
@@ -529,31 +531,46 @@ function ProjectHookToolRow({
     [supportedToolId, suites]
   );
   const [hooksJson, setHooksJson] = useState(() => JSON.stringify(tool.hooks ?? {}, null, 2));
+  const [hooksJsonError, setHooksJsonError] = useState("");
   const [suiteId, setSuiteId] = useState(() => compatibleSuites[0]?.suiteId ?? "");
   const didSyncAfterMount = useRef(false);
+  const draftDirtyRef = useRef(false);
 
   useEffect(() => {
     if (!didSyncAfterMount.current) {
       didSyncAfterMount.current = true;
       return;
     }
+    draftDirtyRef.current = false;
     setHooksJson(JSON.stringify(tool.hooks ?? {}, null, 2));
+    setHooksJsonError("");
     setSuiteId(compatibleSuites[0]?.suiteId ?? "");
   }, [compatibleSuites, tool.hooks]);
 
-  function parseHooks(): unknown | null {
+  function updateHooksJson(nextValue: string) {
+    draftDirtyRef.current = true;
+    setHooksJson(nextValue);
+  }
+
+  function parseHooks(alertOnError = true): unknown | null {
     try {
       return JSON.parse(hooksJson);
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "hooks JSON 解析失败");
+      setHooksJsonError("hooks JSON 无效，未写回配置文件");
+      if (alertOnError) window.alert(error instanceof Error ? error.message : "hooks JSON 解析失败");
       return null;
     }
   }
 
-  function saveProjectHooks() {
-    const parsed = parseHooks();
-    if (parsed === null || !supportedToolId) return;
-    onWriteHooks(supportedToolId, parsed);
+  function writeDraftHooksOnBlur(event: React.FocusEvent<HTMLDivElement>) {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+    if (!draftDirtyRef.current || !supportedToolId || tool.status === "invalid") return;
+    const parsed = parseHooks(false);
+    if (parsed === null) return;
+    draftDirtyRef.current = false;
+    setHooksJsonError("");
+    onWriteHooks(supportedToolId, parsed, {}, { silent: true });
   }
 
   function saveAsNewBoundSuite() {
@@ -561,19 +578,19 @@ function ProjectHookToolRow({
     if (parsed === null || !supportedToolId) return;
     const name = window.prompt("新 suite name", "");
     if (!name) return;
+    draftDirtyRef.current = false;
     onWriteHooks(supportedToolId, parsed, { name });
   }
 
   function saveAndUpdateSuite() {
     const parsed = parseHooks();
     if (parsed === null || !supportedToolId || !tool.binding) return;
-    if (!window.confirm("用当前项目 hooks 覆盖原 HookHub suite？")) return;
+    if (!window.confirm("用当前 hooks 覆盖 HookHub 中已绑定的 suite？")) return;
+    draftDirtyRef.current = false;
     onSaveAndUpdateSuite(supportedToolId, parsed, tool.binding.suiteId);
   }
 
-  const canUpdateBoundSuite = tool.status === "drifted" && Boolean(tool.binding);
-  const canSaveAsNewSuite = tool.status === "drifted" || tool.status === "unmanaged";
-  const showHookHubSaveActions = canUpdateBoundSuite || canSaveAsNewSuite;
+  const canOverwriteHookHub = Boolean(tool.binding);
 
   if (!supportedToolId) {
     return (
@@ -610,7 +627,7 @@ function ProjectHookToolRow({
           <span className="project-hook-tool-summary">{tool.hooksSummary}</span>
         </span>
       </summary>
-      <div className="project-hook-tool-body">
+      <div className="project-hook-tool-body" onBlur={writeDraftHooksOnBlur}>
         <div className="project-hook-tool-meta">
           {tool.configPath ? <span>{tool.configPath}</span> : null}
           {tool.suite ? <span>suite: {tool.suite.name}</span> : null}
@@ -619,31 +636,28 @@ function ProjectHookToolRow({
         </div>
         <label className="field wide project-hook-json-field">
           hooks JSON
-          <textarea value={hooksJson} disabled={busy || tool.status === "invalid"} onChange={(event) => setHooksJson(event.target.value)} />
+          <textarea value={hooksJson} disabled={busy || tool.status === "invalid"} onChange={(event) => updateHooksJson(event.target.value)} />
+          {hooksJsonError ? <span className="field-error">{hooksJsonError}</span> : null}
         </label>
         <div className="project-hook-action-panel">
           <div className="project-hook-action-group project-hook-primary-actions">
             <button className="secondary" type="button" disabled={busy || !tool.configPath} onClick={() => onOpenConfig(supportedToolId, "document")}>
               打开配置文件
             </button>
-            <button className="primary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveProjectHooks}>
-              写回配置文件
-            </button>
           </div>
-          {showHookHubSaveActions ? (
-            <div className="project-hook-save-followup" role="group" aria-label="HookHub 保存动作">
-              {canUpdateBoundSuite ? (
-                <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAndUpdateSuite}>
-                  覆盖原 suite
+          <details className="project-hook-hub-actions">
+            <summary>保存到 HookHub</summary>
+            <div className="project-hook-hub-actions-body">
+              <div className="project-hook-save-followup" role="group" aria-label="保存到 HookHub">
+                <button className="secondary" type="button" disabled={busy || tool.status === "invalid" || !canOverwriteHookHub} onClick={saveAndUpdateSuite}>
+                  覆盖 HookHub
                 </button>
-              ) : null}
-              {canSaveAsNewSuite ? (
                 <button className="secondary" type="button" disabled={busy || tool.status === "invalid"} onClick={saveAsNewBoundSuite}>
-                  另存为新 suite 并绑定
+                  新建 suite
                 </button>
-              ) : null}
+              </div>
             </div>
-          ) : null}
+          </details>
         </div>
         <details className="project-hook-hub-actions">
           <summary>用 HookHub suite 覆盖 hooks</summary>
@@ -668,7 +682,7 @@ function ProjectHookToolRow({
                   if (options !== null) onApplySuite(supportedToolId, suiteId, options);
                 }}
               >
-                覆盖 hooks 配置
+                从 HookHub 导入
               </button>
             </div>
             {tool.binding && tool.status === "missing" ? (

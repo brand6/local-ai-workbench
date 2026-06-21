@@ -1072,7 +1072,13 @@ function App() {
           state={projectHookState}
           busy={busy}
           onClose={() => setProjectHooksPanelOpen(false)}
-          onWriteHooks={(toolId, hooks, input) => void runAction(() => writeProjectHooks(toolId, hooks, input))}
+          onWriteHooks={(toolId, hooks, input, options) => {
+            if (options?.silent) {
+              void writeProjectHooks(toolId, hooks, input, { silent: true }).catch((error) => setMessage(error instanceof Error ? error.message : "操作失败"));
+              return;
+            }
+            void runAction(() => writeProjectHooks(toolId, hooks, input));
+          }}
           onSaveAndUpdateSuite={(toolId, hooks, suiteId) => void runAction(() => saveAndUpdateBoundHookSuite(toolId, hooks, suiteId))}
           onApplySuite={(toolId, suiteId, options) => void runAction(() => applyHookHubSuite(toolId, suiteId, options))}
           onOpenConfig={(toolId, target) => void runAction(() => openProjectHookConfig(toolId, target))}
@@ -2077,12 +2083,12 @@ function App() {
     setProjectHookState(await client.projectHooks(selectedProjectId, projectHookTargetRoot ?? undefined));
   }
 
-  async function writeProjectHooks(toolId: HookHubSupportedToolId, hooks: unknown, input: Partial<HookHubSuiteInput> = {}) {
+  async function writeProjectHooks(toolId: HookHubSupportedToolId, hooks: unknown, input: Partial<HookHubSuiteInput> = {}, options: { silent?: boolean } = {}) {
     if (!selectedProjectId) return;
     const targetRootPath = projectHookTargetRoot ?? undefined;
     await client.writeProjectHooks(selectedProjectId, toolId, hooks, input, targetRootPath);
     await Promise.all([refreshProjectHooksPanel(), loadHookHub()]);
-    setMessage(input.name ? "项目 hooks 已另存为新 suite 并绑定" : "hooks 已写回配置文件");
+    if (!options.silent) setMessage(input.name ? "项目 hooks 已新建 suite 并绑定" : "hooks 已写回配置文件");
   }
 
   async function saveAndUpdateBoundHookSuite(toolId: HookHubSupportedToolId, hooks: unknown, suiteId: string) {
