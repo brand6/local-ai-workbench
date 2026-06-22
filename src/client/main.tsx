@@ -1108,11 +1108,9 @@ function App() {
           onClose={() => setProjectAgentPanelOpen(false)}
           onLoadAgentHub={() => void runAction(loadProjectAgentHubPanel)}
           onApplyAgent={(agentId, toolId, conflictMode) => void runAction(() => applyProjectAgent(agentId, toolId, conflictMode))}
-          onSyncBinding={(bindingId) => void runAction(() => syncProjectAgent(bindingId))}
           onDisableBinding={(bindingId, mode) => void runAction(() => disableProjectAgent(bindingId, mode))}
           onOpenAgentBinding={(bindingId, target) => void runAction(() => openProjectAgentBinding(bindingId, target))}
           onOpenLocalAgent={(localAgent, target) => void runAction(() => openProjectLocalAgent(localAgent, target))}
-          onSyncAll={() => void runAction(syncProjectAgents)}
           onMigrateLocalAgent={(localAgent, target) => void runAction(() => migrateProjectLocalAgent(localAgent, target))}
         />
       ) : null}
@@ -2383,14 +2381,6 @@ function App() {
     setMessage(result.backups.length ? "项目 Agent 已写入，原文件已备份" : "项目 Agent 已写入");
   }
 
-  async function syncProjectAgent(bindingId: string) {
-    if (!selectedProjectId) return;
-    const result = await client.syncProjectAgent(selectedProjectId, bindingId, projectAgentTargetRoot ?? undefined);
-    setLastProjectAgentResult(result);
-    await refreshProjectAgentPanel();
-    setMessage("AgentHub target 已同步");
-  }
-
   async function openProjectAgentBinding(bindingId: string, target: SkillHubOpenTarget) {
     if (!selectedProjectId) return;
     await client.openProjectAgentBinding(selectedProjectId, bindingId, projectAgentTargetRoot ?? undefined, target);
@@ -2401,13 +2391,6 @@ function App() {
     if (!selectedProjectId) return;
     await client.openProjectLocalAgent(selectedProjectId, localAgent.toolId, localAgent.outputPath, projectAgentTargetRoot ?? undefined, target);
     setMessage(target === "document" ? "已打开项目 Agent 文件" : "已打开项目 Agent 目录");
-  }
-
-  async function syncProjectAgents() {
-    if (!selectedProjectId) return;
-    const result = await client.syncProjectAgents(selectedProjectId, projectAgentTargetRoot ?? undefined);
-    await refreshProjectAgentPanel();
-    setMessage(`AgentHub 同步完成：更新 ${result.updated.length} 个，跳过 ${result.skipped.length} 个`);
   }
 
   async function disableProjectAgent(bindingId: string, mode: AgentHubDisableMode | null = null) {

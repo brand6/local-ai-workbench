@@ -2846,6 +2846,55 @@ describe("HomePage", () => {
     expect(await screen.findByText("本地 Agent 已迁移到 AgentHub")).toBeInTheDocument();
   });
 
+  it("keeps project AgentHub rows to open and checkbox controls only", async () => {
+    const project = projectFixture("E:\\old");
+    const state = projectAgentStateFixture(project);
+    const agent = state.agents[0]!;
+    const binding = { ...projectAgentBindingFixture(project), agentId: agent.id, agent };
+    const boundState: ProjectAgentState = {
+      ...state,
+      targets: [
+        {
+          ...state.targets[0]!,
+          agent,
+          binding,
+          outputPath: binding.outputPath,
+          status: "current",
+          preview: agentHubPreviewFixture(agent, "codex", project.rootPath, "sync"),
+          reason: null
+        }
+      ]
+    };
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+    clientMock.projectLocalAgents.mockResolvedValue({ ...boundState, agents: [], targets: [] });
+    clientMock.projectAgents.mockResolvedValue(boundState);
+
+    render(<App />);
+
+    await screen.findByText("old");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("当前项目根目录");
+    fireEvent.click(screen.getByRole("button", { name: "Agent" }));
+
+    const panel = await screen.findByRole("complementary", { name: "项目 Agent 管理" });
+    fireEvent.click(within(panel).getByRole("tab", { name: "AgentHub Agent" }));
+    await waitFor(() => expect(clientMock.projectAgents).toHaveBeenLastCalledWith(project.id, project.rootPath));
+    fireEvent.click(within(panel).getByText("agency-agents").closest("summary") as HTMLElement);
+    fireEvent.click(within(panel).getByText("Code Reviewer").closest("summary") as HTMLElement);
+
+    expect(within(panel).getByRole("button", { name: "打开 codex 文件" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "同步 outdated" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "同步 codex" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "禁用 codex" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "打开 codex 文件" }));
+    await waitFor(() => expect(clientMock.openProjectAgentBinding).toHaveBeenCalledWith(project.id, binding.id, project.rootPath, "document"));
+
+    fireEvent.click(within(panel).getByRole("checkbox", { name: /codex/ }));
+    await waitFor(() => expect(clientMock.disableProjectAgent).toHaveBeenCalledWith(project.id, binding.id, project.rootPath, null));
+  });
+
   it("opens project Agents on local data only and can cancel a managed AgentHub agent from the local tab", async () => {
     const project = projectFixture("E:\\old");
     const state = projectAgentStateFixture(project);

@@ -218,11 +218,9 @@ export function ProjectAgentsPanel({
   onClose,
   onLoadAgentHub,
   onApplyAgent,
-  onSyncBinding,
   onDisableBinding,
   onOpenAgentBinding,
   onOpenLocalAgent,
-  onSyncAll,
   onMigrateLocalAgent
 }: {
   state: ProjectAgentState | null;
@@ -232,11 +230,9 @@ export function ProjectAgentsPanel({
   onClose: () => void;
   onLoadAgentHub: () => void;
   onApplyAgent: (agentId: string, toolId: AgentHubToolId, conflictMode?: "overwrite" | "migrate-then-overwrite" | "replace-managed" | null) => void;
-  onSyncBinding: (bindingId: string) => void;
   onDisableBinding: (bindingId: string, mode?: "keep-file" | "delete-with-backup" | null) => void;
   onOpenAgentBinding: (bindingId: string, target: SkillHubOpenTarget) => void;
   onOpenLocalAgent: (localAgent: ProjectLocalAgent, target: SkillHubOpenTarget) => void;
-  onSyncAll: () => void;
   onMigrateLocalAgent: (localAgent: ProjectLocalAgent, target: ProjectLocalAgentMigrationTarget) => void;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectAgentsTab>("local");
@@ -272,10 +268,8 @@ export function ProjectAgentsPanel({
           busy={busy}
           lastApply={lastApply}
           onApplyAgent={onApplyAgent}
-          onSyncBinding={onSyncBinding}
           onDisableBinding={onDisableBinding}
           onOpenAgentBinding={onOpenAgentBinding}
-          onSyncAll={onSyncAll}
         />
       ) : (
         <ProjectLocalAgentTab
@@ -295,19 +289,15 @@ function ProjectAgentHubTab({
   busy,
   lastApply,
   onApplyAgent,
-  onSyncBinding,
   onDisableBinding,
   onOpenAgentBinding,
-  onSyncAll
 }: {
   state: ProjectAgentState | null;
   busy: boolean;
   lastApply: ProjectAgentApplyResult | null;
   onApplyAgent: (agentId: string, toolId: AgentHubToolId, conflictMode?: "overwrite" | "migrate-then-overwrite" | "replace-managed" | null) => void;
-  onSyncBinding: (bindingId: string) => void;
   onDisableBinding: (bindingId: string, mode?: "keep-file" | "delete-with-backup" | null) => void;
   onOpenAgentBinding: (bindingId: string, target: SkillHubOpenTarget) => void;
-  onSyncAll: () => void;
 }) {
   const [query, setQuery] = useState("");
   const filteredAgents = useMemo(() => {
@@ -330,11 +320,6 @@ function ProjectAgentHubTab({
         搜索 Agent
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="筛选 AgentHub Agent" />
       </label>
-      <div className="inline-actions">
-        <button className="secondary" type="button" disabled={busy} onClick={onSyncAll}>
-          同步 outdated
-        </button>
-      </div>
       {lastApply?.requiresConfirmation ? (
         <div className="inline-warning">
           {lastApply.conflicts.length ? "目标路径已有 unmanaged Agent；请选择覆盖或迁移后覆盖。" : "目标路径已有冲突或 drifted 内容，需要确认。"}
@@ -361,7 +346,6 @@ function ProjectAgentHubTab({
                     targets={state.targets.filter((target) => target.agent.id === agent.id)}
                     busy={busy}
                     onApplyAgent={onApplyAgent}
-                    onSyncBinding={onSyncBinding}
                     onDisableBinding={onDisableBinding}
                     onOpenAgentBinding={onOpenAgentBinding}
                   />
@@ -380,7 +364,6 @@ function ProjectAgentRow({
   targets,
   busy,
   onApplyAgent,
-  onSyncBinding,
   onDisableBinding,
   onOpenAgentBinding
 }: {
@@ -388,7 +371,6 @@ function ProjectAgentRow({
   targets: ProjectAgentTargetState[];
   busy: boolean;
   onApplyAgent: (agentId: string, toolId: AgentHubToolId, conflictMode?: "overwrite" | "migrate-then-overwrite" | "replace-managed" | null) => void;
-  onSyncBinding: (bindingId: string) => void;
   onDisableBinding: (bindingId: string, mode?: "keep-file" | "delete-with-backup" | null) => void;
   onOpenAgentBinding: (bindingId: string, target: SkillHubOpenTarget) => void;
 }) {
@@ -442,25 +424,6 @@ function ProjectAgentRow({
             <React.Fragment key={`${target.toolId}:actions`}>
               <button className="secondary" type="button" disabled={busy || !target.binding} onClick={() => target.binding && onOpenAgentBinding(target.binding.id, "document")}>
                 打开 {target.toolId} 文件
-              </button>
-              <button className="secondary" type="button" disabled={busy || target.status !== "outdated" || !target.binding} onClick={() => target.binding && onSyncBinding(target.binding.id)}>
-                同步 {target.toolId}
-              </button>
-              <button
-                className="danger"
-                type="button"
-                disabled={busy || !target.binding}
-                onClick={() => {
-                  if (!target.binding) return;
-                  if (target.status === "drifted") {
-                    const keep = window.confirm("项目文件已 drifted。确定仅移除 binding 并保留文件？取消则备份后删除。");
-                    onDisableBinding(target.binding.id, keep ? "keep-file" : "delete-with-backup");
-                    return;
-                  }
-                  onDisableBinding(target.binding.id);
-                }}
-              >
-                禁用 {target.toolId}
               </button>
             </React.Fragment>
           ))}
