@@ -221,6 +221,7 @@ describe("Project CLI API", () => {
         })
       ])
     );
+    expect(listed.body.groups[0].commands ?? []).toEqual([]);
 
     const status = await request(app)
       .post(`/api/projects/${added.body.project.id}/cli-actions/${encodeURIComponent("codegraph:status")}/execute`)

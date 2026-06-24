@@ -108,6 +108,8 @@ const projectCliActions: ProjectCliActionDefinition[] = [
   }
 ];
 
+const projectCliActionCliIds = new Set(projectCliActions.map((action) => action.cliId));
+
 const projectCliCommandTemplates: Record<string, ProjectCliCommandDefinition[]> = {
   git: [
     {
@@ -551,7 +553,12 @@ function findProjectCli(database: AppDatabase, definition: ProjectCliActionDefin
 function installedProjectCliCommands(database: AppDatabase, project: Project): ProjectCliCommand[] {
   return database
     .listCliHubClis()
-    .filter((cli) => (cli.kind === "function" || cli.kind === "dependency") && cli.availabilityState === "available")
+    .filter(
+      (cli) =>
+        (cli.kind === "function" || cli.kind === "dependency") &&
+        cli.availabilityState === "available" &&
+        !projectCliActionCliIds.has(cli.cliId)
+    )
     .flatMap((cli) =>
       cli.commandNames.flatMap((command) =>
         projectCliCommandDefinitions(cli).map((definition) => ({
