@@ -179,7 +179,6 @@ const adapters: Record<AgentHubToolId, AgentHubAdapter> = {
     targetDir: [".qwen", "agents"],
     sameToolFields: ["name", "description", "tools"]
   }),
-  kimi: kimiSkillAdapter(),
   cursor: cursorAdapter(),
   codex: codexAdapter()
 };
@@ -1074,7 +1073,6 @@ export function isLocalImportAgentCandidate(relativePath: string, sourceTruthToo
   if (isExplicitAgentFileName(fileName)) return true;
 
   const metadata = sourceTruthTool === "codex" ? parseToml(text) : parseFrontmatter(text).metadata;
-  if (sourceTruthTool === "kimi" && (metadata.agenthub === true || metadata.agentHub === true || metadata.agent_hub === true)) return true;
   if (hasStrongAgentMetadata(metadata)) return true;
   return isNativeAgentContainerPath(lower, sourceTruthTool, rootPath) && hasBasicAgentMetadata(metadata);
 }
@@ -1270,7 +1268,6 @@ function localAgentForPath(database: AppDatabase, project: Project, toolId: Agen
 }
 
 function localAgentFileCandidates(rootPath: string, toolId: AgentHubToolId): string[] {
-  if (toolId === "kimi") return localKimiAgentSkillFiles(path.join(rootPath, ".kimi-code", "skills"));
   const directory =
     toolId === "claude"
       ? path.join(rootPath, ".claude", "agents")
@@ -1291,35 +1288,6 @@ function localAgentFileCandidates(rootPath: string, toolId: AgentHubToolId): str
     .map((entry) => path.join(directory, entry.name))
     .filter((filePath) => adapter.matches(filePath))
     .sort((left, right) => left.localeCompare(right));
-}
-
-function localKimiAgentSkillFiles(directory: string): string[] {
-  if (!fs.existsSync(directory)) return [];
-  const output: string[] = [];
-
-  function visit(current: string): void {
-    for (const entry of fs.readdirSync(current, { withFileTypes: true }).sort((left, right) => left.name.localeCompare(right.name))) {
-      const fullPath = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        visit(fullPath);
-        continue;
-      }
-      if (!entry.isFile() || !adapters.kimi.matches(fullPath)) continue;
-      if (isKimiAgentHubSkillFile(fullPath)) output.push(fullPath);
-    }
-  }
-
-  visit(directory);
-  return output.sort((left, right) => left.localeCompare(right));
-}
-
-function isKimiAgentHubSkillFile(filePath: string): boolean {
-  try {
-    const { metadata } = parseFrontmatter(fs.readFileSync(filePath, "utf8"));
-    return metadata.agenthub === true || metadata.agentHub === true || metadata.agent_hub === true;
-  } catch {
-    return false;
-  }
 }
 
 function skipFromBinding(binding: ProjectAgentTarget, status: AgentHubTargetStatus, reason: string): ProjectAgentSyncResult["skipped"][number] {
@@ -1367,42 +1335,6 @@ function markdownAdapter(input: {
           };
       return {
         content: renderMarkdownAgent(metadata, agent.projection.body),
-        preservedNativeFields: [],
-        ignoredNativeFields: Object.keys(agent.nativeMetadata)
-      };
-    }
-  };
-}
-
-function kimiSkillAdapter(): AgentHubAdapter {
-  return {
-    toolId: "kimi",
-    label: "Kimi Code",
-    sourceFormat: "markdown",
-    truthRole: "subagent",
-    extension: ".md",
-    targetPath: (rootPath, slug) => path.join(rootPath, ".kimi-code", "skills", slug, "SKILL.md"),
-    matches: (filePath) => path.extname(filePath).toLowerCase() === ".md",
-    parse: (filePath, text) => parseMarkdownAgent(filePath, text),
-    render: (agent) => {
-      if (agent.sourceTruthTool === "kimi" && fs.existsSync(agent.nativePath)) {
-        return {
-          content: fs.readFileSync(agent.nativePath, "utf8"),
-          preservedNativeFields: Object.keys(agent.nativeMetadata).filter((key) => ["name", "description", "type", "whenToUse", "when-to-use", "when_to_use", "disableModelInvocation", "disable-model-invocation", "disable_model_invocation", "arguments", "agenthub", "agentHub", "agent_hub"].includes(key)),
-          ignoredNativeFields: []
-        };
-      }
-      return {
-        content: renderMarkdownAgent(
-          {
-            name: agent.slug,
-            description: agent.description ?? agent.name,
-            type: "prompt",
-            whenToUse: agent.description ?? `When focused assistance from the ${agent.name} agent is useful`,
-            agenthub: true
-          },
-          agent.projection.body
-        ),
         preservedNativeFields: [],
         ignoredNativeFields: Object.keys(agent.nativeMetadata)
       };

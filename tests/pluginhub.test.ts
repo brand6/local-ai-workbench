@@ -796,7 +796,7 @@ describe("PluginHub", () => {
       name: "workflow",
       componentRefs: [
         { type: "skill", componentId: skill.id, required: true },
-        { type: "agent", componentId: agent.id, required: true },
+        { type: "agent", componentId: agent.id, required: false },
         { type: "mcp", componentId: mcp.serverId, required: true },
         { type: "hook", componentId: hook.suiteId, required: true }
       ]
@@ -879,7 +879,7 @@ describe("PluginHub", () => {
       name: "qwen-workflow",
       componentRefs: [
         { type: "skill", componentId: skill.id, required: true },
-        { type: "agent", componentId: agent.id, required: true },
+        { type: "agent", componentId: agent.id, required: false },
         { type: "mcp", componentId: mcp.serverId, required: true },
         { type: "hook", componentId: hook.suiteId, required: true }
       ]
@@ -912,7 +912,7 @@ describe("PluginHub", () => {
     expect(db.listProjectAgentTargets(project.id, project.rootPath)).toEqual([]);
     db.close();
   }, 60000);
-  it("installs custom plugin components into Kimi project targets", () => {
+  it("installs only Kimi-supported custom plugin components into Kimi project targets", () => {
     directory = testDir("pluginhub-custom-kimi-components");
     const db = new AppDatabase(directory);
     const config = configFixture(directory);
@@ -969,7 +969,7 @@ describe("PluginHub", () => {
       name: "kimi-workflow",
       componentRefs: [
         { type: "skill", componentId: skill.id, required: true },
-        { type: "agent", componentId: agent.id, required: true },
+        { type: "agent", componentId: agent.id, required: false },
         { type: "mcp", componentId: mcp.serverId, required: true },
         { type: "hook", componentId: hook.suiteId, required: false }
       ]
@@ -983,13 +983,14 @@ describe("PluginHub", () => {
     const skillPath = path.join(projectRoot, ".kimi-code", "skills", "review", "SKILL.md");
     const agentPath = path.join(projectRoot, ".kimi-code", "skills", "code-reviewer", "SKILL.md");
     const mcpConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, ".kimi-code", "mcp.json"), "utf8"));
-    expect(installed).toMatchObject({ requiresConfirmation: false, binding: { managedComponentCount: 3 } });
+    expect(installed).toMatchObject({ requiresConfirmation: false, binding: { managedComponentCount: 2 } });
     expect(listProjectPluginState(db, project).plugins.find((plugin) => plugin.id === custom.id)?.harnessSupport.kimi).toBe("component-only");
     expect(fs.existsSync(skillPath)).toBe(true);
-    expect(fs.readFileSync(agentPath, "utf8")).toContain("agenthub: true");
+    expect(fs.existsSync(agentPath)).toBe(false);
     expect(mcpConfig.mcpServers.docs).toMatchObject({ command: "node", args: ["server.js"] });
 
     expect(db.listProjectMcpBindings(project.id, project.rootPath)).toHaveLength(1);
+    expect(db.listProjectAgentTargets(project.id, project.rootPath)).toEqual([]);
 
     uninstallProjectPluginBinding(db, project, installed.binding?.id ?? "");
     expect(fs.existsSync(skillPath)).toBe(false);
@@ -1000,6 +1001,52 @@ describe("PluginHub", () => {
     expect(db.listProjectAgentTargets(project.id, project.rootPath)).toEqual([]);
     db.close();
   }, 60000);
+  it("does not treat Kimi required agent-only plugins as installable", () => {
+    directory = testDir("pluginhub-kimi-required-agent");
+    const db = new AppDatabase(directory);
+    const agentSource = db.upsertAgentHubSource({
+      id: "team-agents",
+      type: "local-import",
+      label: "Team Agents",
+      inputPath: null,
+      resolvedPath: path.join(directory, "agents"),
+      sourceTruthTool: "claude",
+      importedAt: new Date().toISOString(),
+      metadata: {}
+    });
+    const agent = db.upsertAgentHubAgent({
+      id: "agent-1",
+      sourceId: agentSource.id,
+      sourceType: agentSource.type,
+      sourceTruthTool: "claude",
+      truthRole: "subagent",
+      sourceFormat: "markdown",
+      slug: "code-reviewer",
+      name: "Code Reviewer",
+      description: "Review changes",
+      nativePath: path.join(directory, "agents", "code-reviewer.md"),
+      libraryRelativePath: "team-agents/code-reviewer.md",
+      sourceRelativePath: "code-reviewer.md",
+      category: "engineering",
+      projection: { name: "Code Reviewer", description: "Review changes", body: "Review changes.", slugCandidate: "code-reviewer", parseWarnings: [] },
+      nativeMetadata: {},
+      contentHash: "agent-hash"
+    });
+    const custom = createCustomPlugin(db, directory, {
+      name: "kimi-agent-only",
+      componentRefs: [{ type: "agent", componentId: agent.id, required: true }]
+    });
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    const project = db.addProject(projectRoot).project;
+    updateProjectToolTargets(db, project, ["kimi"]);
+
+    expect(listProjectPluginState(db, project).plugins.find((plugin) => plugin.id === custom.id)?.harnessSupport.kimi).toBe("unsupported");
+    expect(() => installProjectPlugin(db, project, custom.id, "kimi", directory)).toThrow("该 Plugin 不支持安装到目标工具");
+    expect(fs.existsSync(path.join(projectRoot, ".kimi-code", "skills", "code-reviewer", "SKILL.md"))).toBe(false);
+    expect(db.listProjectAgentTargets(project.id, project.rootPath)).toEqual([]);
+    db.close();
+  });
   it("does not treat Kimi required hook-only plugins as installable", () => {
     directory = testDir("pluginhub-kimi-required-hook");
     const db = new AppDatabase(directory);
@@ -1133,7 +1180,7 @@ describe("PluginHub", () => {
     const custom = createCustomPlugin(db, directory, {
       name: "portable-workflow",
       componentRefs: [
-        { type: "agent", componentId: agent.id, required: true },
+        { type: "agent", componentId: agent.id, required: false },
         { type: "mcp", componentId: mcp.serverId, required: true },
         { type: "hook", componentId: hookSuite.suiteId, required: false }
       ]

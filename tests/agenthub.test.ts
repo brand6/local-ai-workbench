@@ -127,7 +127,7 @@ describe("AgentHub", () => {
     fs.mkdirSync(projectRoot, { recursive: true });
     const project = db.addProject(projectRoot).project;
     db.replaceProjectToolTargets(project.id, ["claude", "codex", "opencode", "cursor", "qwen", "kimi", "kilo"]);
-    for (const toolId of ["claude", "codex", "opencode", "cursor", "qwen", "kimi"] as const) {
+    for (const toolId of ["claude", "codex", "opencode", "cursor", "qwen"] as const) {
       const preview = conversionPreview(reparsed, toolId, projectRoot, "create");
       expect(preview.targetPath).toContain(reparsed.slug);
       expect(preview.outputHash).toMatch(/^[a-f0-9]{64}$/);
@@ -144,8 +144,13 @@ describe("AgentHub", () => {
     expect(projectAgentState.agents.find((agent) => agent.id === reparsed.id)?.projection.body).toBe("");
     expect(projectAgentState.targets.find((target) => target.agent.id === reparsed.id)?.agent.projection.body).toBe("");
     expect(projectAgentState.targets.find((target) => target.binding?.agentId === reparsed.id)?.binding?.agent?.projection.body).toBe("");
-    expect(projectAgentState.targets.filter((target) => target.binding && target.status === "current")).toHaveLength(6);
+    expect(projectAgentState.targets.filter((target) => target.binding && target.status === "current")).toHaveLength(5);
+    expect(projectAgentState.toolTargets.find((target) => target.toolId === "kimi")).toMatchObject({ enabled: true, supported: false, reason: "尚未支持" });
     expect(projectAgentState.toolTargets.find((target) => target.toolId === "kilo")).toMatchObject({ enabled: true, supported: false, reason: "尚未支持" });
+    expect(projectAgentState.targets.find((target) => target.agent.id === reparsed.id && target.toolId === "kimi")).toMatchObject({
+      status: "unsupported",
+      reason: "尚未支持"
+    });
     expect(projectAgentState.targets.find((target) => target.agent.id === reparsed.id && target.toolId === "kilo")).toMatchObject({
       status: "unsupported",
       reason: "尚未支持"

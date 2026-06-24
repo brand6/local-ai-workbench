@@ -374,8 +374,8 @@ export interface SkillHubList {
   sources: SkillHubSource[];
 }
 
-export type AgentHubToolId = Extract<ToolId, "claude" | "codex" | "opencode" | "codebuddy" | "cursor" | "qwen" | "kimi">;
-export const agentHubToolIds = ["claude", "codex", "opencode", "codebuddy", "cursor", "qwen", "kimi"] as const;
+export type AgentHubToolId = Extract<ToolId, "claude" | "codex" | "opencode" | "codebuddy" | "cursor" | "qwen">;
+export const agentHubToolIds = ["claude", "codex", "opencode", "codebuddy", "cursor", "qwen"] as const;
 
 export function isAgentHubToolId(value: unknown): value is AgentHubToolId {
   return typeof value === "string" && (agentHubToolIds as readonly string[]).includes(value);
