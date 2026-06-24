@@ -64,7 +64,7 @@ const projectCliActions: ProjectCliActionDefinition[] = [
     cliDisplayName: "CodeGraph",
     label: "初始化索引",
     defaultCommand: "codegraph",
-    args: ["init", "-i"],
+    args: ["init"],
     executionMode: "terminal",
     writesProject: true,
     requiresConfirmation: true,
@@ -537,8 +537,13 @@ function materializeAction(database: AppDatabase, project: Project, definition: 
 
 function findProjectCli(database: AppDatabase, definition: ProjectCliActionDefinition): CliHubCli | null {
   const command = definition.defaultCommand.toLowerCase();
+  const candidates = database
+    .listCliHubClis()
+    .filter((cli) => cli.commandNames.some((commandName) => commandName.toLowerCase() === command));
   return (
-    database.listCliHubClis().find((cli) => cli.sourceType === "custom" && cli.commandNames.some((commandName) => commandName.toLowerCase() === command)) ??
+    candidates.find((cli) => cli.sourceType === "custom" && cli.availabilityState === "available") ??
+    candidates.find((cli) => cli.cliId === definition.cliId) ??
+    candidates.find((cli) => cli.sourceType === "custom") ??
     null
   );
 }

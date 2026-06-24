@@ -71,7 +71,7 @@ describe("CliHub", () => {
     ]);
     expect(clihub.clis.filter((cli) => cli.kind === "custom").map((cli) => cli.cliId)).toEqual(["deepcode", "reasonix"]);
     expect(clihub.clis.map((cli) => cli.cliId)).not.toEqual(expect.arrayContaining(["aider"]));
-    expect(clihub.clis.filter((cli) => cli.kind === "function").map((cli) => cli.cliId)).toEqual(["gh", "playwright", "lark-cli"]);
+    expect(clihub.clis.filter((cli) => cli.kind === "function").map((cli) => cli.cliId)).toEqual(["codegraph", "gh", "playwright", "lark-cli"]);
     expect(clihub.clis.filter((cli) => cli.kind === "dependency").map((cli) => cli.cliId)).toEqual(["git", "node", "npm"]);
     expect(allChannels.map((channel) => channel.channelId)).not.toEqual(
       expect.arrayContaining(["kimi:official-posix", "cursor:official-posix", "antigravity:official-posix"])
@@ -98,6 +98,29 @@ describe("CliHub", () => {
           provider: "npm",
           packageId: "@qoder-ai/qodercli",
           installCommand: ["npm", "install", "-g", "@qoder-ai/qodercli"]
+        })
+      ])
+    );
+    expect(channels("codegraph")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          channelId: "codegraph:npm",
+          provider: "npm",
+          packageId: "@colbymchenry/codegraph",
+          installCommand: ["npm", "install", "-g", "@colbymchenry/codegraph"]
+        }),
+        expect.objectContaining({
+          channelId: "codegraph:official-windows",
+          provider: "installer-command",
+          installCommand: [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex"
+          ],
+          metadata: { docsUrl: "https://github.com/colbymchenry/codegraph" }
         })
       ])
     );

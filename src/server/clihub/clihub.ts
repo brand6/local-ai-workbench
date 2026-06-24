@@ -415,6 +415,26 @@ const builtInClis: BuiltInCli[] = [
     ]
   },
   {
+    cliId: "codegraph",
+    displayName: "CodeGraph",
+    kind: "function",
+    commandNames: ["codegraph"],
+    channels: [
+      providerChannel("codegraph:npm", "npm", "@colbymchenry/codegraph"),
+      {
+        ...installerCommandChannel("codegraph:official-windows", "official install script: Windows PowerShell", "codegraph", [
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          "irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex"
+        ]),
+        metadata: { docsUrl: "https://github.com/colbymchenry/codegraph" }
+      }
+    ]
+  },
+  {
     cliId: "playwright",
     displayName: "Playwright",
     kind: "function",

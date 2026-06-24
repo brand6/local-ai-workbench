@@ -137,7 +137,7 @@ describe("Project CLI API", () => {
     expect(runner.executed).toEqual([]);
   });
 
-  it("lists and runs CodeGraph actions for the selected project group without requiring a real install", async () => {
+  it("lists and runs built-in CodeGraph actions for the selected project group without requiring a real install", async () => {
     directory = testDir("project-cli-api");
     const codegraphPath = "C:\\tools\\codegraph.cmd";
     const runner = new FakeCliRunner();
@@ -152,21 +152,25 @@ describe("Project CLI API", () => {
       .send({ rootPath: projectRoot, includeSubdirectories: true })
       .expect(201);
 
-    const empty = await request(app)
+    const undiscovered = await request(app)
       .get(`/api/projects/${added.body.project.id}/cli-actions`)
       .query({ targetRootPath: childRoot })
       .expect(200);
-    expect(empty.body.groups).toEqual([]);
+    expect(undiscovered.body.groups).toEqual([
+      expect.objectContaining({
+        cliId: "codegraph",
+        displayName: "CodeGraph",
+        availability: expect.objectContaining({
+          state: "unknown",
+          cliHubCliId: "codegraph"
+        })
+      })
+    ]);
 
-    const customCodeGraph = await request(app)
-      .post("/api/clihub/custom/install-command")
-      .send({ installCommand: "npm install -g @colbymchenry/codegraph", displayName: "CodeGraph" })
-      .expect(201);
-    expect(customCodeGraph.body).toMatchObject({
-      sourceType: "custom",
-      commandNames: ["codegraph"],
-      availabilityState: "unavailable"
-    });
+    await request(app)
+      .post("/api/clihub/discovery/refresh")
+      .send({ cliId: "codegraph" })
+      .expect(200);
 
     const unavailable = await request(app)
       .get(`/api/projects/${added.body.project.id}/cli-actions`)
@@ -174,14 +178,13 @@ describe("Project CLI API", () => {
       .expect(200);
     expect(unavailable.body.groups[0].availability).toMatchObject({
       state: "unavailable",
-      cliHubCliId: customCodeGraph.body.cliId
+      cliHubCliId: "codegraph"
     });
-
     runner.lookups.codegraph = [codegraphPath];
     runner.runs[`${codegraphPath} --version`] = { exitCode: 0, stdout: "codegraph 0.4.0", stderr: "" };
     await request(app)
       .post("/api/clihub/discovery/refresh")
-      .send({ cliId: customCodeGraph.body.cliId })
+      .send({ cliId: "codegraph" })
       .expect(200);
 
     const listed = await request(app)
@@ -193,7 +196,7 @@ describe("Project CLI API", () => {
       targetRootPath: childRoot,
       groups: [
         {
-          cliId: customCodeGraph.body.cliId,
+          cliId: "codegraph",
           displayName: "CodeGraph",
           availability: { state: "available" }
         }
@@ -204,7 +207,7 @@ describe("Project CLI API", () => {
         expect.objectContaining({
           actionId: "codegraph:init",
           command: "codegraph",
-          args: ["init", "-i"],
+          args: ["init"],
           cwd: childRoot,
           executionMode: "terminal",
           writesProject: true,
@@ -245,11 +248,11 @@ describe("Project CLI API", () => {
       status: "launched",
       launch: {
         launched: true,
-        command: { command: codegraphPath, args: ["init", "-i"], cwd: childRoot }
+        command: { command: codegraphPath, args: ["init"], cwd: childRoot }
       }
     });
     expect(runner.executed).not.toContain("codegraph status");
-    expect(runner.executed).not.toContain("codegraph init -i");
+    expect(runner.executed).not.toContain("codegraph init");
 
     await request(app)
       .post(`/api/projects/${added.body.project.id}/cli-actions/${encodeURIComponent("codegraph:missing")}/execute`)

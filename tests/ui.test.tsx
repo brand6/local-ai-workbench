@@ -2645,7 +2645,7 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.applyHookHubSuite).toHaveBeenCalledWith(project.id, "qwen", "suite-1", project.rootPath, { mode: "overwrite" }));
   });
 
-  it("opens project CLI management for a custom CodeGraph CLI on the selected child group", async () => {
+  it("opens project CLI management for built-in CodeGraph on the selected child group", async () => {
     const project = projectFixture("E:\\repo");
     const childRoot = "E:\\repo\\packages\\app";
     clientMock.projects.mockResolvedValue([project]);
@@ -4244,7 +4244,7 @@ function projectCliStateFixture(
   const availability = {
     state: "available" as const,
     reason: null,
-    cliHubCliId: "custom-command-codegraph-123",
+    cliHubCliId: "codegraph",
     cliHubAvailabilityState: "available" as const
   };
   return {
@@ -4252,18 +4252,18 @@ function projectCliStateFixture(
     targetRootPath,
     groups: [
       {
-        cliId: "custom-command-codegraph-123",
+        cliId: "codegraph",
         displayName: "CodeGraph",
         availability,
         actions: [
           {
             actionId: "codegraph:init",
-            cliId: "custom-command-codegraph-123",
+            cliId: "codegraph",
             cliDisplayName: "CodeGraph",
             label: "初始化索引",
             command: "codegraph",
-            args: ["init", "-i"],
-            commandText: "codegraph init -i",
+            args: ["init"],
+            commandText: "codegraph init",
             cwd: targetRootPath,
             cwdPolicy: "target-root",
             executionMode: "terminal",
@@ -4274,7 +4274,7 @@ function projectCliStateFixture(
           },
           {
             actionId: "codegraph:status",
-            cliId: "custom-command-codegraph-123",
+            cliId: "codegraph",
             cliDisplayName: "CodeGraph",
             label: "查看状态",
             command: "codegraph",
@@ -4290,7 +4290,7 @@ function projectCliStateFixture(
           },
           {
             actionId: "codegraph:index-force",
-            cliId: "custom-command-codegraph-123",
+            cliId: "codegraph",
             cliDisplayName: "CodeGraph",
             label: "重建索引",
             command: "codegraph",
@@ -4306,7 +4306,7 @@ function projectCliStateFixture(
           },
           {
             actionId: "codegraph:sync",
-            cliId: "custom-command-codegraph-123",
+            cliId: "codegraph",
             cliDisplayName: "CodeGraph",
             label: "增量同步",
             command: "codegraph",
@@ -4335,7 +4335,7 @@ function projectCliRunResultFixture(
     projectId: project.id,
     targetRootPath,
     actionId: "codegraph:status",
-    cliId: "custom-command-codegraph-123",
+    cliId: "codegraph",
     label: "查看状态",
     command: "codegraph",
     args: ["status"],
