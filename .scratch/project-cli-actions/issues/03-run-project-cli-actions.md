@@ -20,7 +20,7 @@ This slice should execute only registry-defined actions and must not accept arbi
 - [x] Backend-run actions store/display command, cwd, start time, exit code, stdout, stderr, and status.
 - [x] Terminal-run actions launch with cwd equal to the selected Project Group path.
 - [x] `codegraph status` can run inline and display output in `项目 CLI 管理`.
-- [x] `codegraph init -i`, `codegraph index --force`, and `codegraph sync` use visible terminal execution.
+- [x] `codegraph init`, `codegraph index --force`, and `codegraph sync` use visible terminal execution.
 - [x] UI feedback uses the existing global toast/status surface plus row-local result output where appropriate.
 - [x] Tests verify command args and cwd for every CodeGraph action.
 
