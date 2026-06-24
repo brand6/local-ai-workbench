@@ -17,6 +17,8 @@ import type {
   ProjectHookState,
   ProjectLocalAgentMigrationResult,
   ProjectLocalSkillsState,
+  ProjectOneClickSyncOptions,
+  ProjectOneClickSyncResult,
   ProjectPluginState,
   ProjectRepairCandidate,
   ProjectServiceList,
@@ -96,6 +98,9 @@ const clientMock = vi.hoisted(() => ({
   openPluginHubPrivateFile: vi.fn(),
   deletePluginHubPlugin: vi.fn(),
   projectToolTargets: vi.fn(),
+  projectOneClickSyncOptions: vi.fn(),
+  runProjectOneClickSync: vi.fn(),
+  resolveProjectOneClickSyncItem: vi.fn(),
   updateProjectToolTargets: vi.fn(),
   projectCliActions: vi.fn(),
   projectServices: vi.fn(),
@@ -399,6 +404,9 @@ describe("HomePage", () => {
       message: null
     });
     clientMock.updateProjectToolTargets.mockResolvedValue([]);
+    clientMock.projectOneClickSyncOptions.mockResolvedValue(oneClickSyncOptionsFixture(projectFixture("E:\\old")));
+    clientMock.runProjectOneClickSync.mockResolvedValue(oneClickSyncResultFixture());
+    clientMock.resolveProjectOneClickSyncItem.mockResolvedValue({ ...oneClickSyncResultFixture(), needsChoice: [] });
     clientMock.projectCliActions.mockResolvedValue(projectCliStateFixture(projectFixture("E:\\old"), { registered: false }));
     clientMock.projectServices.mockResolvedValue(projectServiceListFixture());
     clientMock.startProjectService.mockResolvedValue(projectServiceStartFixture());
@@ -2661,6 +2669,68 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.applyHookHubSuite).toHaveBeenCalledWith(project.id, "qwen", "suite-1", project.rootPath, { mode: "overwrite" }));
   });
 
+  it("opens one-click sync dialog for the selected child group and runs scoped sync", async () => {
+    const project = projectFixture("E:\\repo");
+    const childRoot = "E:\\repo\\packages\\app";
+    const options = oneClickSyncOptionsFixture(project, childRoot);
+    const result = oneClickSyncResultFixture(project, childRoot);
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailWithChildGroup(project, childRoot));
+    clientMock.projectOneClickSyncOptions.mockResolvedValue(options);
+    clientMock.runProjectOneClickSync.mockResolvedValue(result);
+    clientMock.resolveProjectOneClickSyncItem.mockResolvedValue({ ...result, synced: [result.needsChoice[0]], needsChoice: [] });
+
+    render(<App />);
+
+    await screen.findByText("repo");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    const childHeading = await screen.findByRole("heading", { name: "packages\\app" });
+    const childGroup = childHeading.closest(".session-group") as HTMLElement;
+
+    fireEvent.click(within(childGroup).getByRole("button", { name: "一键同步" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "一键同步" });
+    await waitFor(() => expect(clientMock.projectOneClickSyncOptions).toHaveBeenCalledWith(project.id, childRoot));
+    expect(within(dialog).getByText(childRoot)).toBeInTheDocument();
+
+    const sourceSelect = within(dialog).getByLabelText("来源工具") as HTMLSelectElement;
+    const targetSelect = within(dialog).getByLabelText("目标工具") as HTMLSelectElement;
+    expect(sourceSelect.value).toBe("claude");
+    expect(targetSelect.value).toBe("codex");
+    expect(Array.from(targetSelect.options).map((option) => option.textContent)).toContain("ZCode");
+    expect(within(dialog).getByRole("checkbox", { name: "Plugins" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "Skills" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "Agents" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "MCP" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "Hooks" })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: "是否覆盖" })).not.toBeChecked();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "开始同步" }));
+
+    await waitFor(() =>
+      expect(clientMock.runProjectOneClickSync).toHaveBeenCalledWith(
+        project.id,
+        { sourceToolId: "claude", targetToolId: "codex", features: ["plugins", "skills", "agents", "mcp", "hooks"], overwrite: false },
+        childRoot
+      )
+    );
+    expect(await within(dialog).findByText("已同步 1 项")).toBeInTheDocument();
+    expect(within(dialog).getByText("需要选择 1 项")).toBeInTheDocument();
+    expect(within(dialog).getByText("review")).toBeInTheDocument();
+    expect(within(dialog).getByText("提交前检查")).toBeInTheDocument();
+
+    const choiceSelect = within(dialog).getByLabelText("提交前检查 处理方式") as HTMLSelectElement;
+    expect(choiceSelect.value).toBe("none");
+    fireEvent.change(choiceSelect, { target: { value: "overwrite-target" } });
+
+    await waitFor(() =>
+      expect(clientMock.resolveProjectOneClickSyncItem).toHaveBeenCalledWith(
+        project.id,
+        { item: result.needsChoice[0], action: "overwrite-target" },
+        childRoot
+      )
+    );
+  });
   it("opens project CLI management for built-in CodeGraph on the selected child group", async () => {
     const project = projectFixture("E:\\repo");
     const childRoot = "E:\\repo\\packages\\app";
@@ -3938,6 +4008,59 @@ function projectFixture(rootPath: string): Project {
   };
 }
 
+function oneClickSyncOptionsFixture(project: Project, targetRootPath = project.rootPath): ProjectOneClickSyncOptions {
+  return {
+    projectId: project.id,
+    targetRootPath,
+    sourceToolId: "claude",
+    targetToolId: "codex",
+    tools: [
+      { toolId: "claude", label: "Claude Code" },
+      { toolId: "codex", label: "Codex" },
+      { toolId: "zcode", label: "ZCode" }
+    ],
+    features: [
+      { feature: "plugins", label: "Plugins", available: true, checked: true },
+      { feature: "skills", label: "Skills", available: true, checked: true },
+      { feature: "agents", label: "Agents", available: true, checked: true },
+      { feature: "mcp", label: "MCP", available: true, checked: true },
+      { feature: "hooks", label: "Hooks", available: true, checked: true }
+    ]
+  };
+}
+
+function oneClickSyncResultFixture(project = projectFixture("E:\\old"), targetRootPath = project.rootPath): ProjectOneClickSyncResult {
+  return {
+    projectId: project.id,
+    targetRootPath,
+    synced: [
+      {
+        id: "skills:skill-1:claude:codex",
+        feature: "skills",
+        resourceId: "skill-1",
+        resourceLabel: "review",
+        sourceToolId: "claude",
+        targetToolId: "codex",
+        message: "已同步 Skill"
+      }
+    ],
+    needsChoice: [
+      {
+        id: "hooks:suite-1:claude:codex",
+        feature: "hooks",
+        resourceId: "suite-1",
+        resourceLabel: "提交前检查",
+        sourceToolId: "claude",
+        targetToolId: "codex",
+        message: "目标 hooks 已存在，需要选择",
+        choices: [
+          { action: "none", label: "不处理" },
+          { action: "overwrite-target", label: "覆盖目标 hooks" }
+        ]
+      }
+    ]
+  };
+}
 function detailFixture(project: Project): ProjectDetail {
   return {
     project,

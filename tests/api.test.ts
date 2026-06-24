@@ -180,6 +180,46 @@ describe("API", () => {
     expect(rejected.body).toMatchObject({ error: "tool-unavailable", toolIds: ["qwen"] });
   });
 
+
+  it("returns one-click sync options and empty scoped run results for project group targets", async () => {
+    directory = testDir("api-project-one-click-sync");
+    const projectRoot = path.join(directory, "repo");
+    const childRoot = path.join(projectRoot, "packages", "app");
+    fs.mkdirSync(childRoot, { recursive: true });
+    context = new AppContext(directory);
+    configureOnlyCodexAvailable(context);
+    const project = context.database().addProject(projectRoot, true).project;
+    context.database().replaceProjectToolTargets(project.id, ["codex", "zcode"]);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+
+    const options = await request(app)
+      .get(`/api/projects/${project.id}/one-click-sync/options`)
+      .query({ targetRootPath: childRoot, sourceToolId: "codex", targetToolId: "zcode" })
+      .expect(200);
+
+    expect(options.body).toMatchObject({
+      projectId: project.id,
+      targetRootPath: childRoot,
+      sourceToolId: "codex",
+      targetToolId: "zcode"
+    });
+    expect(options.body.tools.map((tool: { toolId: string }) => tool.toolId)).toEqual(["codex", "zcode"]);
+    expect(options.body.features.map((feature: { feature: string }) => feature.feature)).toEqual(["plugins", "skills", "agents", "mcp", "hooks"]);
+
+    const run = await request(app)
+      .post(`/api/projects/${project.id}/one-click-sync/run`)
+      .send({ targetRootPath: childRoot, sourceToolId: "codex", targetToolId: "zcode", features: ["skills", "agents"], overwrite: false })
+      .expect(200);
+
+    expect(run.body).toEqual({ projectId: project.id, targetRootPath: childRoot, synced: [], needsChoice: [] });
+
+    await request(app)
+      .post(`/api/projects/${project.id}/one-click-sync/run`)
+      .send({ targetRootPath: childRoot, sourceToolId: "codex", targetToolId: "codex", features: ["skills"], overwrite: false })
+      .expect(400)
+      .expect((response) => expect(response.body).toMatchObject({ error: "project-one-click-sync-failed", reason: "来源工具和目标工具不能相同" }));
+  });
+
   it("rejects unavailable CLI tools when adding a project", async () => {
     directory = testDir("api-project-add-unavailable-tool");
     const projectRoot = path.join(directory, "repo");
