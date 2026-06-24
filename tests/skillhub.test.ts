@@ -28,6 +28,7 @@ import {
   unlinkRuleFiles
 } from "../src/server/skillhub/ruleSync.js";
 import { listProjectSkillTargetsState, listProjectToolTargets, setProjectSkillTargets, updateProjectToolTargets } from "../src/server/skillhub/projectSkills.js";
+import { runProjectOneClickSync } from "../src/server/projectSync/oneClickSync.js";
 import { toolIds, type AppConfig, type Project, type SkillHubSkill, type SkillHubSource, type ToolId } from "../src/shared/types.js";
 import { cleanup, testDir } from "./helpers.js";
 
@@ -732,6 +733,40 @@ describe("SkillHub", () => {
     db.close();
   });
 
+
+  it("syncs a local skill copy from the matching SkillHub entry without asking to migrate it", () => {
+    directory = testDir("skillhub-one-click-local-copy");
+    const config = configFixture(directory);
+    const db = new AppDatabase(directory);
+    const source = path.join(directory, "source");
+    writeSkill(path.join(source, "skills", "grill-me"), "grill-me", "Interview relentlessly");
+    const skill = importLocalSkills(db, config, directory, source).imported[0];
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    const project = db.addProject(projectRoot).project;
+    updateProjectToolTargets(db, project, ["claude", "opencode"], config);
+    writeSkill(path.join(projectRoot, ".claude", "skills", "grill-me"), "grill-me", "Interview relentlessly");
+
+    const result = runProjectOneClickSync(
+      db,
+      directory,
+      project,
+      { sourceToolId: "claude", targetToolId: "opencode", features: ["skills"], overwrite: false },
+      config
+    );
+
+    expect(result.needsChoice).toEqual([]);
+    expect(result.synced).toEqual([
+      expect.objectContaining({
+        feature: "skills",
+        resourceId: skill.id,
+        resourceLabel: "grill-me",
+        message: "Skill 已同步"
+      })
+    ]);
+    expect(db.listProjectSkillTargetsForSkill(skill.id).map((target) => target.toolId).sort()).toEqual(["opencode"]);
+    db.close();
+  });
   it("can overwrite a same-name SkillHub skill from a project local skill before linking it", () => {
     directory = testDir("skillhub-project-local-overwrite");
     const config = configFixture(directory);
