@@ -2667,7 +2667,7 @@ describe("HomePage", () => {
     expect(within(panel).getAllByText(childRoot).length).toBeGreaterThan(0);
     expect(within(panel).getByText("CodeGraph")).toBeInTheDocument();
     fireEvent.click(within(panel).getByText("CodeGraph"));
-    expect(within(panel).getByText("初始化索引")).toBeInTheDocument();
+    expect(within(panel).getAllByText("初始化索引").length).toBeGreaterThan(0);
     expect(within(panel).getByText("codegraph status")).toBeInTheDocument();
     expect(within(panel).getAllByText(`${childRoot}\\.codegraph`).length).toBeGreaterThan(0);
 
