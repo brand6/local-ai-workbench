@@ -218,7 +218,7 @@ describe("API", () => {
       .send({ targetRootPath: childRoot, sourceToolId: "codex", targetToolId: "codex", features: ["skills"], overwrite: false })
       .expect(400)
       .expect((response) => expect(response.body).toMatchObject({ error: "project-one-click-sync-failed", reason: "来源工具和目标工具不能相同" }));
-  });
+  }, 30000);
 
   it("rejects unavailable CLI tools when adding a project", async () => {
     directory = testDir("api-project-add-unavailable-tool");

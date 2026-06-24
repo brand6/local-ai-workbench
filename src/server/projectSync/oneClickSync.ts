@@ -28,7 +28,7 @@ import { isAgentHubToolId, isMcpHubTargetToolId, isToolId, oneClickSyncFeatures 
 import { projectConfigTargetLabel } from "../projectTargets/projectConfigTargets.js";
 import type { AppDatabase } from "../storage/database.js";
 import { listProjectToolTargets, listProjectSkillTargetsState, setProjectSkillTargets } from "../skillhub/projectSkills.js";
-import { listProjectLocalSkillsState, migrateProjectLocalSkill } from "../skillhub/skillhub.js";
+import { findMatchingSkillHubSkillForLocalSkill, listProjectLocalSkillsState, migrateProjectLocalSkill } from "../skillhub/skillhub.js";
 import { applyProjectAgentTarget, listProjectAgentState, listProjectLocalAgentState, migrateProjectLocalAgent } from "../agenthub/agenthub.js";
 import { applyProjectMcpServer, listProjectMcpState, migrateProjectLocalMcp } from "../mcphub/mcphub.js";
 import { applyHookHubSuiteToProject, hookSuitePayloadForTool, isHookHubSupportedToolId, listProjectHookState, shareProjectHooksToHookHub } from "../hookhub/hookhub.js";
@@ -168,6 +168,14 @@ function syncSkills(ctx: SyncContext, snapshot: SyncSnapshot): void {
   }
 
   for (const localSkill of snapshot.localSkills.filter((skill) => skill.toolId === ctx.sourceToolId && skill.type === "local" && skill.migratable)) {
+    const matchingSkill = findMatchingSkillHubSkillForLocalSkill(ctx.database, localSkill);
+    if (matchingSkill) {
+      const label = matchingSkill.skillName ?? matchingSkill.folderName;
+      const synced = applySkill(ctx, matchingSkill.id, false);
+      if (synced === "synced") pushSynced(ctx.result, syncedItem("skills", "skill", matchingSkill.id, label, ctx, "Skill 已同步"));
+      if (synced === "pending" && ctx.overwrite) pushNeedsChoice(ctx.result, pendingItem("skills", "skill", matchingSkill.id, label, ctx, "目标 Skill 路径需要选择覆盖方式", [noneChoice, { action: "overwrite-target", label: "覆盖目标" }]));
+      continue;
+    }
     try {
       const migrated = migrateProjectLocalSkill(ctx.database, ctx.config, ctx.dataDir, ctx.project, ctx.sourceToolId, localSkill.folderName, null, null);
       if (migrated.requiresConfirmation || !migrated.skill) {

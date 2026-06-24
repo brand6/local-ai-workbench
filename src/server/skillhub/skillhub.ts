@@ -586,6 +586,20 @@ function sameNameSkillHubSkills(database: AppDatabase, folderName: string): Skil
   return database.listSkillHubSkills().filter((skill) => skill.folderName.toLowerCase() === normalized);
 }
 
+export function findMatchingSkillHubSkillForLocalSkill(database: AppDatabase, localSkill: ProjectLocalSkill): SkillHubSkill | null {
+  try {
+    const contentHash = hashDirectory(localSkill.skillPath);
+    const normalizedFolderName = localSkill.folderName.toLowerCase();
+    const matches = database
+      .listSkillHubSkills()
+      .filter((skill) => skill.folderName.toLowerCase() === normalizedFolderName && skill.contentHash === contentHash);
+    return matches.length === 1 ? matches[0]! : null;
+  } catch {
+    return null;
+  }
+}
+
+
 function resolveLocalSkillMigrationTarget(
   database: AppDatabase,
   libraryDir: string,

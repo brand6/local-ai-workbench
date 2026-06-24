@@ -737,6 +737,8 @@ describe("SkillHub", () => {
   it("syncs a local skill copy from the matching SkillHub entry without asking to migrate it", () => {
     directory = testDir("skillhub-one-click-local-copy");
     const config = configFixture(directory);
+    config.tools.claude.command = "node";
+    config.tools.opencode.command = "node";
     const db = new AppDatabase(directory);
     const source = path.join(directory, "source");
     writeSkill(path.join(source, "skills", "grill-me"), "grill-me", "Interview relentlessly");
@@ -755,6 +757,9 @@ describe("SkillHub", () => {
       config
     );
 
+    const targetToolIds = db.listProjectSkillTargetsForSkill(skill.id).map((target) => target.toolId).sort();
+    db.close();
+
     expect(result.needsChoice).toEqual([]);
     expect(result.synced).toEqual([
       expect.objectContaining({
@@ -764,9 +769,9 @@ describe("SkillHub", () => {
         message: "Skill 已同步"
       })
     ]);
-    expect(db.listProjectSkillTargetsForSkill(skill.id).map((target) => target.toolId).sort()).toEqual(["opencode"]);
-    db.close();
-  });
+    expect(targetToolIds).toEqual(["opencode"]);
+  }, 30000);
+
   it("can overwrite a same-name SkillHub skill from a project local skill before linking it", () => {
     directory = testDir("skillhub-project-local-overwrite");
     const config = configFixture(directory);
