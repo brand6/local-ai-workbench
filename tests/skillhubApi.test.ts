@@ -224,4 +224,45 @@ describe("SkillHub API", () => {
     expect(fs.readFileSync(path.join(childRoot, "CLAUDE.md"), "utf8")).toBe("child claude rules\n");
     expect(fs.readFileSync(path.join(projectRoot, "CLAUDE.md"), "utf8")).toBe("root rules\n");
   });
+
+  it("links and unlinks rule files against a child project group target root", async () => {
+    directory = testDir("skillhub-api-child-rule-link");
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    const projectRoot = path.join(directory, "repo");
+    const childRoot = path.join(projectRoot, "packages", "app");
+    fs.mkdirSync(childRoot, { recursive: true });
+    fs.writeFileSync(path.join(projectRoot, "CLAUDE.md"), "root rules\n", "utf8");
+    fs.writeFileSync(path.join(childRoot, "AGENTS.md"), "child rules\n", "utf8");
+    const added = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: true })
+      .expect(201);
+
+    const linked = await request(app)
+      .post(`/api/projects/${added.body.project.id}/rule-sync/link`)
+      .send({ targetRootPath: childRoot })
+      .expect(200);
+
+    expect(linked.body).toMatchObject({ projectRoot: childRoot, action: "linked", status: { link: { state: "linked", linked: true } } });
+    expect(sameRuleFileIdentity(childRoot)).toBe(true);
+    expect(fs.readFileSync(path.join(projectRoot, "CLAUDE.md"), "utf8")).toBe("root rules\n");
+    expect(fs.existsSync(path.join(projectRoot, "AGENTS.md"))).toBe(false);
+
+    const unlinked = await request(app)
+      .post(`/api/projects/${added.body.project.id}/rule-sync/unlink`)
+      .send({ targetRootPath: childRoot })
+      .expect(200);
+
+    expect(unlinked.body).toMatchObject({ projectRoot: childRoot, action: "unlinked", status: { link: { state: "same-content", linked: false } } });
+    expect(sameRuleFileIdentity(childRoot)).toBe(false);
+    fs.writeFileSync(path.join(childRoot, "AGENTS.md"), "changed child rules\n", "utf8");
+    expect(fs.readFileSync(path.join(childRoot, "CLAUDE.md"), "utf8")).toBe("child rules\n");
+  });
 });
+
+function sameRuleFileIdentity(rootPath: string): boolean {
+  const agents = fs.statSync(path.join(rootPath, "AGENTS.md"));
+  const claude = fs.statSync(path.join(rootPath, "CLAUDE.md"));
+  return agents.dev === claude.dev && agents.ino === claude.ino && agents.ino !== 0;
+}

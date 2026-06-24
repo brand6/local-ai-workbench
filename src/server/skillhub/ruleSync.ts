@@ -10,6 +10,8 @@ import type {
   RuleCreateSource,
   RuleFileName,
   RuleFileStatus,
+  RuleLinkResult,
+  RuleLinkStatus,
   RuleSyncCommitResult,
   RuleSyncDirection,
   RuleSyncResult,
@@ -20,6 +22,7 @@ interface RuleSyncOptions {
   confirmGitInit?: boolean;
   confirmDirectOverwrite?: boolean;
   gitCommand?: string;
+  linkFile?: (existingPath: string, newPath: string) => void;
 }
 
 const ruleFiles: RuleFileName[] = ["AGENTS.md", "CLAUDE.md"];
@@ -120,7 +123,8 @@ export function getRuleSyncStatus(project: Project, options: Pick<RuleSyncOption
         enabled: files["CLAUDE.md"].exists,
         reason: files["CLAUDE.md"].exists ? null : "CLAUDE.md 不存在"
       }
-    }
+    },
+    link: ruleLinkStatus(files)
   };
 }
 
@@ -210,6 +214,39 @@ export function applyRuleSync(project: Project, direction: RuleSyncDirection, op
   return result(project, direction, sourceFile, targetFile, "overwritten", null, "目标规则文件已直接覆盖", options);
 }
 
+export function linkRuleFiles(project: Project, options: Pick<RuleSyncOptions, "gitCommand" | "linkFile"> = {}): RuleLinkResult {
+  const status = getRuleSyncStatus(project, options);
+  if (status.link.linked) throw new Error("AGENTS.md 和 CLAUDE.md 已经是同一个 hard link");
+  if (!status.link.canLink) throw new Error(status.link.reason ?? "当前规则文件状态不能转为 link");
+
+  const linkFile = options.linkFile ?? fs.linkSync;
+  const agents = status.files["AGENTS.md"];
+  const claude = status.files["CLAUDE.md"];
+
+  if (status.link.state === "only-agents") {
+    createHardLink(agents.path, claude.path, linkFile);
+  } else if (status.link.state === "only-claude") {
+    createHardLink(claude.path, agents.path, linkFile);
+  } else if (status.link.state === "same-content") {
+    replacePathWithHardLink(agents.path, claude.path, linkFile);
+  } else {
+    throw new Error(status.link.reason ?? "当前规则文件状态不能转为 link");
+  }
+
+  return linkResult(project, "linked", "规则文件已转为 link", options);
+}
+
+export function unlinkRuleFiles(project: Project, options: Pick<RuleSyncOptions, "gitCommand"> = {}): RuleLinkResult {
+  const status = getRuleSyncStatus(project, options);
+  if (!status.link.linked) throw new Error("AGENTS.md 和 CLAUDE.md 不是同一个 hard link");
+
+  const agentsPath = status.files["AGENTS.md"].path;
+  const claudePath = status.files["CLAUDE.md"].path;
+  const content = fs.readFileSync(agentsPath);
+  replacePathWithIndependentFile(agentsPath, claudePath, content);
+
+  return linkResult(project, "unlinked", "已解除规则 link", options);
+}
 export function commitRuleSyncTarget(project: Project, direction: RuleSyncDirection, options: RuleSyncOptions = {}): RuleSyncCommitResult {
   const status = getRuleSyncStatus(project, options);
   const targetFile: RuleFileName = direction === "agents-to-claude" ? "CLAUDE.md" : "AGENTS.md";
@@ -250,6 +287,162 @@ function ruleFileStatus(projectRoot: string, file: RuleFileName, gitRoot: string
   };
 }
 
+function ruleLinkStatus(files: Record<RuleFileName, RuleFileStatus>): RuleLinkStatus {
+  const agents = files["AGENTS.md"];
+  const claude = files["CLAUDE.md"];
+  if (!agents.exists && !claude.exists) {
+    return {
+      state: "both-missing",
+      linked: false,
+      canLink: false,
+      canUnlink: false,
+      reason: "至少需要一个规则文件才能转为 link",
+      message: "未发现规则文件，无法转为 link"
+    };
+  }
+  if (agents.exists && !claude.exists) {
+    return {
+      state: "only-agents",
+      linked: false,
+      canLink: true,
+      canUnlink: false,
+      reason: null,
+      message: "可从 AGENTS.md 创建 CLAUDE.md hard link"
+    };
+  }
+  if (!agents.exists && claude.exists) {
+    return {
+      state: "only-claude",
+      linked: false,
+      canLink: true,
+      canUnlink: false,
+      reason: null,
+      message: "可从 CLAUDE.md 创建 AGENTS.md hard link"
+    };
+  }
+  if (sameRuleFileIdentity(agents.path, claude.path)) {
+    return {
+      state: "linked",
+      linked: true,
+      canLink: false,
+      canUnlink: true,
+      reason: null,
+      message: "AGENTS.md 与 CLAUDE.md 已是同一个 hard link"
+    };
+  }
+  if (sameFileContent(agents.path, claude.path)) {
+    return {
+      state: "same-content",
+      linked: false,
+      canLink: true,
+      canUnlink: false,
+      reason: null,
+      message: "两个规则文件内容一致，可转为 link"
+    };
+  }
+  return {
+    state: "different-content",
+    linked: false,
+    canLink: false,
+    canUnlink: false,
+    reason: "两个规则文件内容不同，请先手动统一内容",
+    message: "两个规则文件内容不同，请先手动统一内容"
+  };
+}
+
+function sameRuleFileIdentity(leftPath: string, rightPath: string): boolean {
+  const left = fs.statSync(leftPath);
+  const right = fs.statSync(rightPath);
+  return left.dev === right.dev && left.ino === right.ino && left.ino !== 0;
+}
+
+function sameFileContent(leftPath: string, rightPath: string): boolean {
+  return Buffer.compare(fs.readFileSync(leftPath), fs.readFileSync(rightPath)) === 0;
+}
+
+function createHardLink(sourcePath: string, targetPath: string, linkFile: (existingPath: string, newPath: string) => void): void {
+  try {
+    linkFile(sourcePath, targetPath);
+  } catch (error) {
+    throw new Error(`创建 hard link 失败: ${errorMessage(error)}`);
+  }
+}
+
+function replacePathWithHardLink(sourcePath: string, targetPath: string, linkFile: (existingPath: string, newPath: string) => void): void {
+  const backupPath = temporarySiblingPath(targetPath, "rule-link-backup");
+  try {
+    fs.renameSync(targetPath, backupPath);
+  } catch (error) {
+    throw new Error(`准备替换 CLAUDE.md 失败: ${errorMessage(error)}`);
+  }
+
+  try {
+    createHardLink(sourcePath, targetPath, linkFile);
+    fs.rmSync(backupPath, { force: true });
+  } catch (error) {
+    if (!fs.existsSync(targetPath) && fs.existsSync(backupPath)) {
+      fs.renameSync(backupPath, targetPath);
+    }
+    throw error;
+  }
+}
+
+function replacePathWithIndependentFile(sourcePath: string, targetPath: string, content: Buffer): void {
+  const tempPath = temporarySiblingPath(targetPath, "rule-unlink");
+  fs.writeFileSync(tempPath, content);
+  let targetRemoved = false;
+  try {
+    fs.unlinkSync(targetPath);
+    targetRemoved = true;
+    fs.renameSync(tempPath, targetPath);
+  } catch (error) {
+    if (targetRemoved && !fs.existsSync(targetPath)) {
+      restoreUnlinkedRuleFile(sourcePath, targetPath, tempPath, content);
+    }
+    if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+    throw new Error(`解除 hard link 失败: ${errorMessage(error)}`);
+  }
+}
+
+function restoreUnlinkedRuleFile(sourcePath: string, targetPath: string, tempPath: string, content: Buffer): void {
+  try {
+    if (fs.existsSync(tempPath)) {
+      fs.copyFileSync(tempPath, targetPath);
+    } else {
+      fs.writeFileSync(targetPath, content);
+    }
+  } catch {
+    try {
+      fs.linkSync(sourcePath, targetPath);
+    } catch {
+      // Preserve the original failure; restoration is best effort.
+    }
+  }
+}
+
+function temporarySiblingPath(filePath: string, purpose: string): string {
+  const directory = path.dirname(filePath);
+  const baseName = path.basename(filePath);
+  for (let index = 0; index < 1000; index += 1) {
+    const candidate = path.join(directory, `.${baseName}.${purpose}.${process.pid}.${Date.now()}.${index}.tmp`);
+    if (!fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error(`无法创建临时文件路径: ${baseName}`);
+}
+
+function linkResult(project: Project, action: RuleLinkResult["action"], message: string, options: Pick<RuleSyncOptions, "gitCommand">): RuleLinkResult {
+  return {
+    projectId: project.id,
+    projectRoot: project.rootPath,
+    action,
+    message,
+    status: getRuleSyncStatus(project, options)
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 function commitOnlyRuleFile(projectRoot: string, filePath: string, file: RuleFileName, gitCommand: string): string | null {
   gitOutput(projectRoot, ["add", "--", filePath], gitCommand);
   gitOutput(projectRoot, ["commit", "-m", `chore: 同步规则前备份 ${file}`, "--", filePath], gitCommand);

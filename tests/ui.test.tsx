@@ -136,6 +136,8 @@ const clientMock = vi.hoisted(() => ({
   syncProjectHooks: vi.fn(),
   ruleSyncStatus: vi.fn(),
   applyRuleSync: vi.fn(),
+  linkRuleFiles: vi.fn(),
+  unlinkRuleFiles: vi.fn(),
   commitRuleSync: vi.fn(),
   prepareRuleFileCreate: vi.fn(),
   createRuleFile: vi.fn(),
@@ -431,6 +433,20 @@ describe("HomePage", () => {
       action: "noop",
       backupCommit: null,
       message: "两个规则文件内容一致",
+      status: ruleSyncStatusFixture(projectFixture("E:\\old"))
+    });
+    clientMock.linkRuleFiles.mockResolvedValue({
+      projectId: "project-1",
+      projectRoot: "E:\\old",
+      action: "linked",
+      message: "规则文件已转为 link",
+      status: ruleSyncStatusLinked(projectFixture("E:\\old"))
+    });
+    clientMock.unlinkRuleFiles.mockResolvedValue({
+      projectId: "project-1",
+      projectRoot: "E:\\old",
+      action: "unlinked",
+      message: "已解除规则 link",
       status: ruleSyncStatusFixture(projectFixture("E:\\old"))
     });
     clientMock.commitRuleSync.mockResolvedValue({
@@ -3464,6 +3480,81 @@ describe("HomePage", () => {
     expect(within(ruleSyncSection).getByText("git status timeout")).toBeInTheDocument();
   });
 
+
+  it("shows the project group rule link action beside refresh and toggles link state", async () => {
+    const project = { ...projectFixture("E:\\new-ai-game"), sessionCount: 3 };
+    const initialStatus = ruleSyncStatusWithOnlyAgents(project);
+    const linkedStatus = ruleSyncStatusLinked(project);
+    const unlinkedStatus = ruleSyncStatusFixture(project);
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+    clientMock.ruleSyncStatus.mockResolvedValue(initialStatus);
+    clientMock.linkRuleFiles.mockResolvedValue({
+      projectId: project.id,
+      projectRoot: project.rootPath,
+      action: "linked",
+      message: "规则文件已转为 link",
+      status: linkedStatus
+    });
+    clientMock.unlinkRuleFiles.mockResolvedValue({
+      projectId: project.id,
+      projectRoot: project.rootPath,
+      action: "unlinked",
+      message: "已解除规则 link",
+      status: unlinkedStatus
+    });
+
+    render(<App />);
+
+    await screen.findByText("new-ai-game");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("当前项目根目录");
+    const group = screen.getByText("old（根目录）").closest("section") as HTMLElement;
+    fireEvent.click(within(group.querySelector(".group-actions") as HTMLElement).getByRole("button", { name: "规则" }));
+    await waitFor(() => expect(clientMock.ruleSyncStatus).toHaveBeenCalledWith(project.id, project.rootPath));
+
+    const ruleSyncSection = screen.getByRole("region", { name: "规则同步" });
+    const headerActions = ruleSyncSection.querySelector(".rule-sync-header-actions") as HTMLElement;
+    expect(within(headerActions).getAllByRole("button").map((button) => button.textContent)).toEqual(["刷新规则", "转为 link"]);
+    expect(within(ruleSyncSection).getByText("未 link")).toBeInTheDocument();
+    expect(within(ruleSyncSection).getByText("可从 AGENTS.md 创建 CLAUDE.md hard link")).toBeInTheDocument();
+
+    fireEvent.click(within(headerActions).getByRole("button", { name: "转为 link" }));
+
+    await waitFor(() => expect(clientMock.linkRuleFiles).toHaveBeenCalledWith(project.id, project.rootPath));
+    expect(await within(headerActions).findByRole("button", { name: "解除 link" })).toBeInTheDocument();
+    expect(within(ruleSyncSection).getByText("已 link")).toBeInTheDocument();
+
+    fireEvent.click(within(headerActions).getByRole("button", { name: "解除 link" }));
+
+    await waitFor(() => expect(clientMock.unlinkRuleFiles).toHaveBeenCalledWith(project.id, project.rootPath));
+    expect(await within(headerActions).findByRole("button", { name: "转为 link" })).toBeInTheDocument();
+  });
+
+  it("disables rule link conversion when rule contents conflict", async () => {
+    const project = { ...projectFixture("E:\\new-ai-game"), sessionCount: 3 };
+    clientMock.projects.mockResolvedValue([project]);
+    clientMock.detail.mockResolvedValue(detailFixture(project));
+    clientMock.ruleSyncStatus.mockResolvedValue(ruleSyncStatusWithDifferentRules(project));
+
+    render(<App />);
+
+    await screen.findByText("new-ai-game");
+    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    await screen.findByText("当前项目根目录");
+    const group = screen.getByText("old（根目录）").closest("section") as HTMLElement;
+    fireEvent.click(within(group.querySelector(".group-actions") as HTMLElement).getByRole("button", { name: "规则" }));
+    await waitFor(() => expect(clientMock.ruleSyncStatus).toHaveBeenCalledWith(project.id, project.rootPath));
+
+    const ruleSyncSection = screen.getByRole("region", { name: "规则同步" });
+    expect(within(ruleSyncSection).getByText("内容冲突")).toBeInTheDocument();
+    expect(within(ruleSyncSection).getByText("两个规则文件内容不同，请先手动统一内容")).toBeInTheDocument();
+    const linkButton = within(ruleSyncSection).getByRole("button", { name: "转为 link" });
+    expect(linkButton).toBeDisabled();
+    expect(linkButton).toHaveAttribute("title", "两个规则文件内容不同，请先手动统一内容");
+    expect(clientMock.linkRuleFiles).not.toHaveBeenCalled();
+  });
+
   it("confirms rule sync with target status explanations before applying", async () => {
     const project = { ...projectFixture("E:\\new-ai-game"), sessionCount: 3 };
     const status = ruleSyncStatusFixture(project);
@@ -3473,6 +3564,20 @@ describe("HomePage", () => {
     clientMock.projects.mockResolvedValue([project]);
     clientMock.detail.mockResolvedValue(detailFixture(project));
     clientMock.ruleSyncStatus.mockResolvedValue(status);
+    clientMock.linkRuleFiles.mockResolvedValue({
+      projectId: "project-1",
+      projectRoot: "E:\\old",
+      action: "linked",
+      message: "规则文件已转为 link",
+      status: ruleSyncStatusLinked(projectFixture("E:\\old"))
+    });
+    clientMock.unlinkRuleFiles.mockResolvedValue({
+      projectId: "project-1",
+      projectRoot: "E:\\old",
+      action: "unlinked",
+      message: "已解除规则 link",
+      status: ruleSyncStatusFixture(projectFixture("E:\\old"))
+    });
     clientMock.commitRuleSync.mockResolvedValue({
       projectId: project.id,
       projectRoot: project.rootPath,
@@ -3570,6 +3675,7 @@ describe("HomePage", () => {
 
     const ruleSyncSection = screen.getByRole("region", { name: "规则同步" });
     expect(await within(ruleSyncSection).findByText("未发现规则文件")).toBeInTheDocument();
+    expect(within(ruleSyncSection).getByRole("button", { name: "转为 link" })).toBeDisabled();
     const initialClaudeRow = within(ruleSyncSection).getByRole("article", { name: "CLAUDE.md 规则文件" });
     expect(within(initialClaudeRow).getByRole("button", { name: "创建" })).toBeInTheDocument();
     expect(within(ruleSyncSection).queryByRole("button", { name: "同步" })).not.toBeInTheDocument();
@@ -4919,10 +5025,62 @@ function ruleSyncStatusFixture(project: Project) {
     directions: {
       "agents-to-claude": { enabled: true, reason: null },
       "claude-to-agents": { enabled: true, reason: null }
+    },
+    link: {
+      state: "same-content",
+      linked: false,
+      canLink: true,
+      canUnlink: false,
+      reason: null,
+      message: "两个规则文件内容一致，可转为 link"
     }
   };
 }
 
+function ruleSyncStatusLinked(project: Project) {
+  const status = ruleSyncStatusFixture(project);
+  status.link = {
+    state: "linked",
+    linked: true,
+    canLink: false,
+    canUnlink: true,
+    reason: null,
+    message: "AGENTS.md 与 CLAUDE.md 已是同一个 hard link"
+  };
+  return status;
+}
+
+function ruleSyncStatusWithOnlyAgents(project: Project) {
+  const status = ruleSyncStatusFixture(project);
+  status.files["CLAUDE.md"].exists = false;
+  status.files["CLAUDE.md"].mtime = null;
+  status.files["CLAUDE.md"].gitManaged = null;
+  status.files["CLAUDE.md"].dirty = null;
+  status.directions["agents-to-claude"] = { enabled: true, reason: null };
+  status.directions["claude-to-agents"] = { enabled: false, reason: "CLAUDE.md 不存在" };
+  status.link = {
+    state: "only-agents",
+    linked: false,
+    canLink: true,
+    canUnlink: false,
+    reason: null,
+    message: "可从 AGENTS.md 创建 CLAUDE.md hard link"
+  };
+  return status;
+}
+
+function ruleSyncStatusWithDifferentRules(project: Project) {
+  const status = ruleSyncStatusFixture(project);
+  status.link = {
+    state: "different-content",
+    linked: false,
+    canLink: false,
+    canUnlink: false,
+    reason: "两个规则文件内容不同，请先手动统一内容",
+    message: "两个规则文件内容不同，请先手动统一内容"
+  };
+  return status;
+}
 function ruleSyncStatusWithoutFiles(project: Project) {
   const status = ruleSyncStatusFixture(project);
   status.files["AGENTS.md"].exists = false;
@@ -4935,6 +5093,14 @@ function ruleSyncStatusWithoutFiles(project: Project) {
   status.files["CLAUDE.md"].dirty = null;
   status.directions["agents-to-claude"] = { enabled: false, reason: "AGENTS.md 不存在" };
   status.directions["claude-to-agents"] = { enabled: false, reason: "CLAUDE.md 不存在" };
+  status.link = {
+    state: "both-missing",
+    linked: false,
+    canLink: false,
+    canUnlink: false,
+    reason: "至少需要一个规则文件才能转为 link",
+    message: "未发现规则文件，无法转为 link"
+  };
   return status;
 }
 
@@ -4946,6 +5112,14 @@ function ruleSyncStatusWithOnlyClaude(project: Project) {
   status.files["AGENTS.md"].dirty = null;
   status.directions["agents-to-claude"] = { enabled: false, reason: "AGENTS.md 不存在" };
   status.directions["claude-to-agents"] = { enabled: true, reason: null };
+  status.link = {
+    state: "only-claude",
+    linked: false,
+    canLink: true,
+    canUnlink: false,
+    reason: null,
+    message: "可从 CLAUDE.md 创建 AGENTS.md hard link"
+  };
   return status;
 }
 

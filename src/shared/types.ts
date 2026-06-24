@@ -826,6 +826,72 @@ export interface ProjectToolTarget {
   updatedAt: string;
 }
 
+export const oneClickSyncFeatures = ["plugins", "skills", "agents", "mcp", "hooks"] as const;
+export type OneClickSyncFeature = (typeof oneClickSyncFeatures)[number];
+export type OneClickSyncResolutionAction =
+  | "none"
+  | "overwrite-target"
+  | "use-hub-truth"
+  | "link-existing"
+  | "overwrite-center"
+  | "save-source-as-suite";
+
+export interface OneClickSyncToolOption {
+  toolId: ProjectConfigTargetId;
+  label: string;
+}
+
+export interface OneClickSyncFeatureOption {
+  feature: OneClickSyncFeature;
+  label: string;
+  available: boolean;
+  checked: boolean;
+}
+
+export interface ProjectOneClickSyncOptions {
+  projectId: string;
+  targetRootPath: string;
+  sourceToolId: ProjectConfigTargetId | null;
+  targetToolId: ProjectConfigTargetId | null;
+  tools: OneClickSyncToolOption[];
+  features: OneClickSyncFeatureOption[];
+}
+
+export interface OneClickSyncChoice {
+  action: OneClickSyncResolutionAction;
+  label: string;
+}
+
+export interface OneClickSyncItem {
+  id: string;
+  feature: OneClickSyncFeature;
+  resourceId: string;
+  resourceLabel: string;
+  sourceToolId: ProjectConfigTargetId;
+  targetToolId: ProjectConfigTargetId;
+  message: string;
+  choices?: OneClickSyncChoice[];
+}
+
+export interface ProjectOneClickSyncResult {
+  projectId: string;
+  targetRootPath: string;
+  synced: OneClickSyncItem[];
+  needsChoice: OneClickSyncItem[];
+}
+
+export interface ProjectOneClickSyncRunInput {
+  sourceToolId: ProjectConfigTargetId;
+  targetToolId: ProjectConfigTargetId;
+  features: OneClickSyncFeature[];
+  overwrite: boolean;
+}
+
+export interface ProjectOneClickSyncResolveInput {
+  item: OneClickSyncItem;
+  action: OneClickSyncResolutionAction;
+}
+
 export interface ProjectSkillTarget {
   projectId: string;
   toolId: ProjectConfigTargetId;
@@ -1233,6 +1299,7 @@ export interface LocalOpenResponse {
 export type RuleFileName = "AGENTS.md" | "CLAUDE.md";
 export type RuleSyncDirection = "agents-to-claude" | "claude-to-agents";
 export type RuleCreateSource = "sync" | "template";
+export type RuleLinkState = "both-missing" | "only-agents" | "only-claude" | "same-content" | "different-content" | "linked";
 
 export interface RuleFileStatus {
   file: RuleFileName;
@@ -1250,6 +1317,16 @@ export interface RuleSyncStatus {
   gitRoot: string | null;
   files: Record<RuleFileName, RuleFileStatus>;
   directions: Record<RuleSyncDirection, { enabled: boolean; reason: string | null }>;
+  link: RuleLinkStatus;
+}
+
+export interface RuleLinkStatus {
+  state: RuleLinkState;
+  linked: boolean;
+  canLink: boolean;
+  canUnlink: boolean;
+  reason: string | null;
+  message: string;
 }
 
 export interface RuleSyncResult {
@@ -1271,6 +1348,14 @@ export interface RuleSyncCommitResult {
   targetFile: RuleFileName;
   action: "committed" | "noop";
   backupCommit: string | null;
+  message: string;
+  status: RuleSyncStatus;
+}
+
+export interface RuleLinkResult {
+  projectId: string;
+  projectRoot: string;
+  action: "linked" | "unlinked";
   message: string;
   status: RuleSyncStatus;
 }

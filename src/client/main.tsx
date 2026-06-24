@@ -18,6 +18,9 @@ import type {
   McpHubImportResult,
   McpHubList,
   McpHubTargetToolId,
+  OneClickSyncFeature,
+  OneClickSyncItem,
+  OneClickSyncResolutionAction,
   ParserWarning,
   PluginHubCustomPluginInput,
   PluginHubList,
@@ -44,6 +47,8 @@ import type {
   ProjectMcpState,
   ProjectPluginApplyResult,
   ProjectPluginState,
+  ProjectOneClickSyncOptions,
+  ProjectOneClickSyncResult,
   ProjectRepairCandidate,
   ProjectService,
   ProjectServiceList,
@@ -272,6 +277,10 @@ function App() {
   const [projectAgentHubLoaded, setProjectAgentHubLoaded] = useState(false);
   const [projectAgentTargetRoot, setProjectAgentTargetRoot] = useState<string | null>(null);
   const [lastProjectAgentResult, setLastProjectAgentResult] = useState<ProjectAgentApplyResult | null>(null);
+  const [oneClickSyncOpen, setOneClickSyncOpen] = useState(false);
+  const [oneClickSyncTargetRoot, setOneClickSyncTargetRoot] = useState<string | null>(null);
+  const [oneClickSyncOptions, setOneClickSyncOptions] = useState<ProjectOneClickSyncOptions | null>(null);
+  const [oneClickSyncResult, setOneClickSyncResult] = useState<ProjectOneClickSyncResult | null>(null);
   const [ruleSyncTargetRoot, setRuleSyncTargetRoot] = useState<string | null>(null);
   const [ruleSyncStateTargetKey, setRuleSyncStateTargetKey] = useState<string | null>(null);
   const [ruleSyncStatus, setRuleSyncStatus] = useState<RuleSyncStatus | null>(null);
@@ -678,6 +687,10 @@ function App() {
     setProjectAgentState(null);
     setProjectAgentTargetRoot(null);
     setLastProjectAgentResult(null);
+    setOneClickSyncOpen(false);
+    setOneClickSyncTargetRoot(null);
+    setOneClickSyncOptions(null);
+    setOneClickSyncResult(null);
     ruleSyncLoadSeqRef.current += 1;
     ruleSyncTargetKeyRef.current = null;
     setRuleSyncTargetRoot(null);
@@ -1017,6 +1030,18 @@ function App() {
         />
       ) : null}
 
+      {oneClickSyncOpen ? (
+        <OneClickSyncDialog
+          options={oneClickSyncOptions}
+          result={oneClickSyncResult}
+          busy={busy}
+          onClose={() => setOneClickSyncOpen(false)}
+          onOptionsChange={(sourceToolId, targetToolId) => void runAction(() => reloadOneClickSyncOptions(sourceToolId, targetToolId), "one-click-sync")}
+          onRun={(input) => void runAction(() => runOneClickSync(input), "one-click-sync")}
+          onResolve={(item, action) => void runAction(() => resolveOneClickSyncItem(item, action), "one-click-sync")}
+        />
+      ) : null}
+
       {projectSidePanelOpen ? (
         <button
           aria-label="关闭项目侧边窗口"
@@ -1221,6 +1246,7 @@ function App() {
           onUpdateProjectTools={(toolIds) => void runAction(() => saveProjectToolTargets(toolIds))}
           onToggleProjectRules={(targetRootPath) => void runAction(() => toggleRuleSyncPanel(selectedProject.id, targetRootPath), "rule-sync")}
           onRefreshRuleSync={() => void runAction(() => refreshRuleSyncStatus())}
+          onToggleRuleLink={() => void runAction(() => toggleRuleLink(), "rule-link")}
           onApplyRuleSync={(direction) => setPendingRuleSyncDirection(direction)}
           onCreateRuleFile={(file) => void runAction(() => openRuleCreateDialog(file))}
           onOpenRuleFile={(file) => void runAction(() => openRuleFile(file))}
@@ -1230,6 +1256,7 @@ function App() {
           onOpenProjectPlugins={(targetRootPath) => void runAction(() => openProjectPluginPanel(selectedProject.id, targetRootPath))}
           onOpenProjectMcp={(targetRootPath) => void runAction(() => openProjectMcpPanel(selectedProject.id, targetRootPath))}
           onOpenProjectHooks={(targetRootPath) => void runAction(() => openProjectHooksPanel(selectedProject.id, targetRootPath))}
+          onOpenOneClickSync={(targetRootPath) => void runAction(() => openProjectOneClickSync(selectedProject.id, targetRootPath), "one-click-sync")}
         />
       ) : (
         <HomePage
@@ -2132,6 +2159,59 @@ function App() {
     setMessage(`项目 hooks 同步完成：更新 ${result.updated.length} 个，跳过 ${result.skipped.length} 个`);
   }
 
+  async function openProjectOneClickSync(projectId: string, targetRootPath: string) {
+    setOneClickSyncOpen(true);
+    setOneClickSyncTargetRoot(targetRootPath);
+    setOneClickSyncResult(null);
+    setOneClickSyncOptions(null);
+    setOneClickSyncOptions(await client.projectOneClickSyncOptions(projectId, targetRootPath));
+  }
+
+  async function reloadOneClickSyncOptions(sourceToolId?: string | null, targetToolId?: string | null) {
+    if (!selectedProjectId || !oneClickSyncTargetRoot) return;
+    setOneClickSyncOptions(await client.projectOneClickSyncOptions(selectedProjectId, oneClickSyncTargetRoot, sourceToolId, targetToolId));
+  }
+
+  async function runOneClickSync(input: { sourceToolId: ProjectConfigTargetId; targetToolId: ProjectConfigTargetId; features: OneClickSyncFeature[]; overwrite: boolean }) {
+    if (!selectedProjectId || !oneClickSyncTargetRoot) return;
+    const result = await client.runProjectOneClickSync(selectedProjectId, input, oneClickSyncTargetRoot);
+    setOneClickSyncResult(result);
+    await refreshOpenProjectHubPanels(oneClickSyncTargetRoot);
+    setMessage(oneClickSyncResultMessage(result));
+  }
+
+  async function resolveOneClickSyncItem(item: OneClickSyncItem, action: OneClickSyncResolutionAction) {
+    if (!selectedProjectId || !oneClickSyncTargetRoot) return;
+    if (action === "none") {
+      setOneClickSyncResult((current) => current ? { ...current, needsChoice: current.needsChoice.filter((entry) => entry.id !== item.id) } : current);
+      return;
+    }
+    const result = await client.resolveProjectOneClickSyncItem(selectedProjectId, { item, action }, oneClickSyncTargetRoot);
+    setOneClickSyncResult((current) => mergeOneClickSyncResult(current, item, result));
+    await refreshOpenProjectHubPanels(oneClickSyncTargetRoot);
+    setMessage(oneClickSyncResultMessage(result));
+  }
+
+  async function refreshOpenProjectHubPanels(targetRootPath: string) {
+    if (!selectedProjectId) return;
+    if (projectSkillPanelOpen) {
+      await loadProjectSkillTargetsPanel(selectedProjectId, projectSkillTargetRoot ?? targetRootPath);
+      await loadProjectLocalSkillsPanel(selectedProjectId, projectLocalSkillTargetRoot ?? targetRootPath);
+    }
+    if (projectAgentPanelOpen) {
+      if (projectAgentHubLoaded) {
+        setProjectAgentState(await client.projectAgents(selectedProjectId, projectAgentTargetRoot ?? targetRootPath));
+        setProjectAgentHubLoaded(true);
+      } else {
+        setProjectAgentState(await client.projectLocalAgents(selectedProjectId, projectAgentTargetRoot ?? targetRootPath));
+        setProjectAgentHubLoaded(false);
+      }
+    }
+    if (projectMcpPanelOpen) setProjectMcpState(await client.projectMcp(selectedProjectId, projectMcpTargetRoot ?? targetRootPath));
+    if (projectHooksPanelOpen) setProjectHookState(await client.projectHooks(selectedProjectId, projectHookTargetRoot ?? targetRootPath));
+    if (projectPluginPanelOpen) setProjectPluginState(await client.projectPlugins(selectedProjectId, projectPluginTargetRoot ?? targetRootPath));
+  }
+
   async function openProjectPluginPanel(projectId: string, targetRootPath: string) {
     setProjectPluginPanelOpen(true);
     setProjectPluginTargetRoot(targetRootPath);
@@ -2556,6 +2636,15 @@ function App() {
     if (!selectedProjectId || !ruleSyncTargetRoot) return;
     const loaded = await loadRuleSyncStatus(selectedProjectId, ruleSyncTargetRoot, projectPanelTargetKey(selectedProjectId, ruleSyncTargetRoot));
     setMessage(loaded ? "规则文件状态已刷新" : "规则文件状态读取失败");
+  }
+
+  async function toggleRuleLink() {
+    if (!selectedProjectId || !ruleSyncTargetRoot || !ruleSyncStatus) return;
+    const result = ruleSyncStatus.link.linked
+      ? await client.unlinkRuleFiles(selectedProjectId, ruleSyncTargetRoot)
+      : await client.linkRuleFiles(selectedProjectId, ruleSyncTargetRoot);
+    setRuleSyncStatus(result.status);
+    setMessage(result.message);
   }
 
   async function openRuleCreateDialog(file: RuleFileName) {
@@ -3590,6 +3679,194 @@ function RuleCreateDialog({
   );
 }
 
+function OneClickSyncDialog({
+  options,
+  result,
+  busy,
+  onClose,
+  onOptionsChange,
+  onRun,
+  onResolve
+}: {
+  options: ProjectOneClickSyncOptions | null;
+  result: ProjectOneClickSyncResult | null;
+  busy: boolean;
+  onClose: () => void;
+  onOptionsChange: (sourceToolId: string | null, targetToolId: string | null) => void;
+  onRun: (input: { sourceToolId: ProjectConfigTargetId; targetToolId: ProjectConfigTargetId; features: OneClickSyncFeature[]; overwrite: boolean }) => void;
+  onResolve: (item: OneClickSyncItem, action: OneClickSyncResolutionAction) => void;
+}) {
+  const [sourceToolId, setSourceToolId] = useState<ProjectConfigTargetId | "">("");
+  const [targetToolId, setTargetToolId] = useState<ProjectConfigTargetId | "">("");
+  const [selectedFeatures, setSelectedFeatures] = useState<Set<OneClickSyncFeature>>(new Set());
+  const [overwrite, setOverwrite] = useState(false);
+  const featureKey = options?.features.map((feature) => `${feature.feature}:${feature.available}`).join("|") ?? "";
+
+  useEffect(() => {
+    setSourceToolId(options?.sourceToolId ?? "");
+    setTargetToolId(options?.targetToolId ?? "");
+    setSelectedFeatures(new Set(options?.features.filter((feature) => feature.available && feature.checked).map((feature) => feature.feature) ?? []));
+  }, [featureKey, options?.sourceToolId, options?.targetToolId]);
+
+  const canRun = Boolean(sourceToolId && targetToolId && sourceToolId !== targetToolId && selectedFeatures.size > 0 && options);
+
+  function updateSource(next: ProjectConfigTargetId) {
+    setSourceToolId(next);
+    onOptionsChange(next, targetToolId || null);
+  }
+
+  function updateTarget(next: ProjectConfigTargetId) {
+    setTargetToolId(next);
+    onOptionsChange(sourceToolId || null, next);
+  }
+
+  function toggleFeature(feature: OneClickSyncFeature, checked: boolean) {
+    setSelectedFeatures((current) => {
+      const next = new Set(current);
+      if (checked) next.add(feature);
+      else next.delete(feature);
+      return next;
+    });
+  }
+
+  return (
+    <div className="settings-backdrop one-click-sync-backdrop" role="presentation">
+      <section className="settings-dialog one-click-sync-dialog" role="dialog" aria-modal="true" aria-label="一键同步">
+        <header>
+          <div>
+            <span className="eyebrow">Project Group</span>
+            <h2>一键同步</h2>
+            {options ? <p>{options.targetRootPath}</p> : null}
+          </div>
+          <button className="secondary" type="button" disabled={busy} onClick={onClose}>
+            关闭
+          </button>
+        </header>
+
+        {!options ? (
+          <div className="empty-state compact">正在读取同步状态...</div>
+        ) : (
+          <>
+            <div className="one-click-sync-grid">
+              <label className="field">
+                <span>来源工具</span>
+                <select value={sourceToolId} disabled={busy} onChange={(event) => updateSource(event.target.value as ProjectConfigTargetId)}>
+                  {options.tools.map((tool) => (
+                    <option key={tool.toolId} value={tool.toolId}>
+                      {tool.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>目标工具</span>
+                <select value={targetToolId} disabled={busy} onChange={(event) => updateTarget(event.target.value as ProjectConfigTargetId)}>
+                  {options.tools.map((tool) => (
+                    <option key={tool.toolId} value={tool.toolId} disabled={tool.toolId === sourceToolId}>
+                      {tool.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <fieldset className="one-click-sync-features">
+              <legend>同步功能</legend>
+              {options.features.map((feature) => (
+                <label className="tool-target-chip" key={feature.feature}>
+                  <input
+                    type="checkbox"
+                    checked={feature.available && selectedFeatures.has(feature.feature)}
+                    disabled={busy || !feature.available}
+                    onChange={(event) => toggleFeature(feature.feature, event.target.checked)}
+                  />
+                  <span>{feature.label}</span>
+                </label>
+              ))}
+            </fieldset>
+
+            <label className="tool-target-chip one-click-overwrite">
+              <input type="checkbox" checked={overwrite} disabled={busy} onChange={(event) => setOverwrite(event.target.checked)} />
+              <span>是否覆盖</span>
+            </label>
+
+            <div className="settings-actions compact-actions">
+              <button
+                className="primary"
+                type="button"
+                disabled={busy || !canRun}
+                onClick={() => {
+                  if (!sourceToolId || !targetToolId || sourceToolId === targetToolId) return;
+                  onRun({ sourceToolId, targetToolId, features: [...selectedFeatures], overwrite });
+                }}
+              >
+                开始同步
+              </button>
+            </div>
+          </>
+        )}
+
+        {result ? <OneClickSyncResultView result={result} busy={busy} onResolve={onResolve} /> : null}
+      </section>
+    </div>
+  );
+}
+
+function OneClickSyncResultView({
+  result,
+  busy,
+  onResolve
+}: {
+  result: ProjectOneClickSyncResult;
+  busy: boolean;
+  onResolve: (item: OneClickSyncItem, action: OneClickSyncResolutionAction) => void;
+}) {
+  if (result.synced.length === 0 && result.needsChoice.length === 0) {
+    return <div className="empty-state compact">没有需要同步的内容</div>;
+  }
+  return (
+    <section className="one-click-sync-result" aria-label="一键同步结果">
+      <div className="one-click-sync-summary">
+        <span className="metric-pill">已同步 {result.synced.length} 项</span>
+        <span className="metric-pill">需要选择 {result.needsChoice.length} 项</span>
+      </div>
+      {result.synced.length > 0 ? (
+        <div className="one-click-sync-result-group" aria-label="已同步">
+          {result.synced.map((item) => (
+            <div className="one-click-sync-result-row" key={item.id}>
+              <strong>{item.resourceLabel}</strong>
+              <span>{item.message}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {result.needsChoice.length > 0 ? (
+        <div className="one-click-sync-result-group" aria-label="需要选择">
+          {result.needsChoice.map((item) => (
+            <div className="one-click-sync-choice-row" key={item.id}>
+              <div>
+                <strong>{item.resourceLabel}</strong>
+                <span>{item.message}</span>
+              </div>
+              <select
+                aria-label={`${item.resourceLabel} 处理方式`}
+                defaultValue="none"
+                disabled={busy}
+                onChange={(event) => onResolve(item, event.target.value as OneClickSyncResolutionAction)}
+              >
+                {(item.choices ?? [{ action: "none", label: "不处理" }]).map((choice) => (
+                  <option key={choice.action} value={choice.action}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
 function ProjectDetailFilter({
   query,
   loading,
@@ -3647,6 +3924,7 @@ function ProjectDetailView({
   onUpdateProjectTools = () => {},
   onToggleProjectRules = () => {},
   onRefreshRuleSync = () => {},
+  onToggleRuleLink = () => {},
   onApplyRuleSync = () => {},
   onCreateRuleFile = () => {},
   onOpenRuleFile = () => {},
@@ -3655,7 +3933,8 @@ function ProjectDetailView({
   onOpenProjectAgents = () => {},
   onOpenProjectPlugins = () => {},
   onOpenProjectMcp = () => {},
-  onOpenProjectHooks = () => {}
+  onOpenProjectHooks = () => {},
+  onOpenOneClickSync = () => {}
 }: {
   project: Project;
   detail: ProjectDetail | null;
@@ -3680,6 +3959,7 @@ function ProjectDetailView({
   onUpdateProjectTools?: (toolIds: ProjectConfigTargetId[]) => void;
   onToggleProjectRules?: (targetRootPath: string) => void;
   onRefreshRuleSync?: () => void;
+  onToggleRuleLink?: () => void;
   onApplyRuleSync?: (direction: RuleSyncDirection) => void;
   onCreateRuleFile?: (file: RuleFileName) => void;
   onOpenRuleFile?: (file: RuleFileName) => void;
@@ -3689,6 +3969,7 @@ function ProjectDetailView({
   onOpenProjectPlugins?: (targetRootPath: string) => void;
   onOpenProjectMcp?: (targetRootPath: string) => void;
   onOpenProjectHooks?: (targetRootPath: string) => void;
+  onOpenOneClickSync?: (targetRootPath: string) => void;
 }) {
   const toolMap = useMemo(() => new Map(tools.map((tool) => [tool.toolId, tool])), [tools]);
   const visibleProjectToolTargets = useMemo(() => filterVisibleProjectToolTargets(projectToolTargets, tools), [projectToolTargets, tools]);
@@ -3760,6 +4041,7 @@ function ProjectDetailView({
           ruleSyncLoading={ruleSyncTargetRoot === group.fullPath ? ruleSyncLoading : false}
           ruleSyncError={ruleSyncTargetRoot === group.fullPath ? ruleSyncError : null}
           onRefreshRuleSync={onRefreshRuleSync}
+          onToggleRuleLink={onToggleRuleLink}
           onApplyRuleSync={onApplyRuleSync}
           onCreateRuleFile={onCreateRuleFile}
           onOpenRuleFile={onOpenRuleFile}
@@ -3768,6 +4050,7 @@ function ProjectDetailView({
           onOpenProjectPlugins={onOpenProjectPlugins}
           onOpenProjectMcp={onOpenProjectMcp}
           onOpenProjectHooks={onOpenProjectHooks}
+          onOpenOneClickSync={onOpenOneClickSync}
         />
       ))}
 
@@ -3951,6 +4234,7 @@ function ProjectRuleSyncPanel({
   error,
   busy,
   onRefresh,
+  onToggleLink,
   onApply,
   onCreateFile,
   onOpenFile
@@ -3960,6 +4244,7 @@ function ProjectRuleSyncPanel({
   error: string | null;
   busy: boolean;
   onRefresh: () => void;
+  onToggleLink: () => void;
   onApply: (direction: RuleSyncDirection) => void;
   onCreateFile: (file: RuleFileName) => void;
   onOpenFile: (file: RuleFileName) => void;
@@ -3969,6 +4254,8 @@ function ProjectRuleSyncPanel({
   const agentsToClaude = status?.directions["agents-to-claude"];
   const claudeToAgents = status?.directions["claude-to-agents"];
   const hasRules = Boolean(agentsFile?.exists || claudeFile?.exists);
+  const linkStatus = status?.link ?? null;
+  const linkDisabled = busy || loading || !linkStatus || (!linkStatus.canLink && !linkStatus.canUnlink);
 
   return (
     <section className="project-rule-sync" aria-label="规则同步">
@@ -3977,6 +4264,15 @@ function ProjectRuleSyncPanel({
         <div className="rule-sync-header-actions">
           <button className="secondary" type="button" disabled={busy || loading} onClick={onRefresh}>
             刷新规则
+          </button>
+          <button
+            className="secondary"
+            type="button"
+            disabled={linkDisabled}
+            title={linkStatus?.reason ?? linkStatus?.message ?? undefined}
+            onClick={onToggleLink}
+          >
+            {linkStatus?.linked ? "解除 link" : "转为 link"}
           </button>
         </div>
       </div>
@@ -3989,6 +4285,11 @@ function ProjectRuleSyncPanel({
         </div>
       ) : status ? (
         <>
+          <div className={`rule-link-summary ${status.link.linked ? "linked" : status.link.state === "different-content" ? "blocked" : ""}`} role="status">
+            <span>link 状态</span>
+            <strong>{ruleLinkLabel(status.link)}</strong>
+            <small>{status.link.message}</small>
+          </div>
           {!hasRules ? (
             <div className="empty-state compact rule-sync-empty">
               <h3>未发现规则文件</h3>
@@ -4090,6 +4391,12 @@ function ruleFileDirtyLabel(file: RuleSyncStatus["files"][keyof RuleSyncStatus["
   return file.dirty ? "有未提交内容" : "无未提交内容";
 }
 
+function ruleLinkLabel(link: RuleSyncStatus["link"]): string {
+  if (link.linked) return "已 link";
+  if (link.state === "different-content") return "内容冲突";
+  if (link.state === "both-missing") return "无规则文件";
+  return "未 link";
+}
 function ruleSyncFileNames(direction: RuleSyncDirection): { sourceFile: "AGENTS.md" | "CLAUDE.md"; targetFile: "AGENTS.md" | "CLAUDE.md" } {
   return direction === "agents-to-claude"
     ? { sourceFile: "AGENTS.md", targetFile: "CLAUDE.md" }
@@ -4146,6 +4453,7 @@ function SessionGroup({
   ruleSyncLoading,
   ruleSyncError,
   onRefreshRuleSync,
+  onToggleRuleLink,
   onApplyRuleSync,
   onCreateRuleFile,
   onOpenRuleFile,
@@ -4153,7 +4461,8 @@ function SessionGroup({
   onOpenProjectAgents,
   onOpenProjectPlugins,
   onOpenProjectMcp,
-  onOpenProjectHooks
+  onOpenProjectHooks,
+  onOpenOneClickSync
 }: {
   group: ProjectDetailGroup;
   tools: ToolStatus[];
@@ -4168,6 +4477,7 @@ function SessionGroup({
   ruleSyncLoading: boolean;
   ruleSyncError: string | null;
   onRefreshRuleSync: () => void;
+  onToggleRuleLink: () => void;
   onApplyRuleSync: (direction: RuleSyncDirection) => void;
   onCreateRuleFile: (file: RuleFileName) => void;
   onOpenRuleFile: (file: RuleFileName) => void;
@@ -4176,6 +4486,7 @@ function SessionGroup({
   onOpenProjectPlugins: (targetRootPath: string) => void;
   onOpenProjectMcp: (targetRootPath: string) => void;
   onOpenProjectHooks: (targetRootPath: string) => void;
+  onOpenOneClickSync: (targetRootPath: string) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -4207,6 +4518,9 @@ function SessionGroup({
           <button className="secondary" type="button" disabled={busy} onClick={() => onOpenProjectHooks(group.fullPath)}>
             Hooks
           </button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => onOpenOneClickSync(group.fullPath)}>
+            一键同步
+          </button>
           <button className="secondary" type="button" disabled={busy} onClick={() => onToggleProjectRules(group.fullPath)}>
             规则
           </button>
@@ -4224,6 +4538,7 @@ function SessionGroup({
             error={ruleSyncError}
             busy={busy}
             onRefresh={onRefreshRuleSync}
+            onToggleLink={onToggleRuleLink}
             onApply={onApplyRuleSync}
             onCreateFile={onCreateRuleFile}
             onOpenFile={onOpenRuleFile}
@@ -4375,4 +4690,20 @@ if (rootElement) {
   createRoot(rootElement).render(<App />);
 }
 
+function mergeOneClickSyncResult(
+  current: ProjectOneClickSyncResult | null,
+  item: OneClickSyncItem,
+  patch: ProjectOneClickSyncResult
+): ProjectOneClickSyncResult {
+  const base = current ?? patch;
+  const synced = [...base.synced.filter((entry) => entry.id !== item.id), ...patch.synced];
+  const patchedChoiceIds = new Set([...patch.synced.map((entry) => entry.id), ...patch.needsChoice.map((entry) => entry.id), item.id]);
+  const needsChoice = [...base.needsChoice.filter((entry) => !patchedChoiceIds.has(entry.id)), ...patch.needsChoice];
+  return { ...base, synced, needsChoice };
+}
+
+function oneClickSyncResultMessage(result: ProjectOneClickSyncResult): string {
+  if (result.synced.length === 0 && result.needsChoice.length === 0) return "没有需要同步的内容";
+  return `已同步 ${result.synced.length} 项，需要选择 ${result.needsChoice.length} 项`;
+}
 export { App, HomePage, ProjectDetailView, SetupScreen };

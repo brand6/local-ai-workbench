@@ -74,6 +74,7 @@ import type {
   RuleCreatePreview,
   RuleCreateResult,
   RuleCreateSource,
+  RuleLinkResult,
   RuleSyncDirection,
   RuleSyncCommitResult,
   RuleSyncResult,
@@ -239,6 +240,18 @@ export const client = {
   refreshProject: (id: string) => apiPost<RefreshResult>(`/api/projects/${id}/refresh`),
   projectToolTargets: (id: string) => apiGet<ProjectToolTarget[]>(`/api/projects/${id}/tool-targets`),
   updateProjectToolTargets: (id: string, toolIds: string[]) => apiPatch<ProjectToolTarget[]>(`/api/projects/${id}/tool-targets`, { toolIds }),
+  projectOneClickSyncOptions: (id: string, targetRootPath?: string, sourceToolId?: string | null, targetToolId?: string | null) => {
+    const params = new URLSearchParams();
+    if (targetRootPath) params.set("targetRootPath", targetRootPath);
+    if (sourceToolId) params.set("sourceToolId", sourceToolId);
+    if (targetToolId) params.set("targetToolId", targetToolId);
+    const query = params.toString();
+    return apiGet<ProjectOneClickSyncOptions>(`/api/projects/${id}/one-click-sync/options${query ? `?${query}` : ""}`);
+  },
+  runProjectOneClickSync: (id: string, input: ProjectOneClickSyncRunInput, targetRootPath?: string) =>
+    apiPost<ProjectOneClickSyncResult>(`/api/projects/${id}/one-click-sync/run`, { ...input, ...(targetRootPath ? { targetRootPath } : {}) }),
+  resolveProjectOneClickSyncItem: (id: string, input: ProjectOneClickSyncResolveInput, targetRootPath?: string) =>
+    apiPost<ProjectOneClickSyncResult>(`/api/projects/${id}/one-click-sync/resolve`, { ...input, ...(targetRootPath ? { targetRootPath } : {}) }),
   projectCliActions: (id: string, targetRootPath?: string) =>
     apiGet<ProjectCliActionState>(`/api/projects/${id}/cli-actions${projectTargetQuery(targetRootPath)}`),
   executeProjectCliAction: (id: string, actionId: string, targetRootPath?: string, dryRun = false) =>
@@ -443,6 +456,10 @@ export const client = {
     targetRootPath?: string
   ) =>
     apiPost<RuleSyncResult>(`/api/projects/${id}/rule-sync/apply`, { direction, ...options, ...(targetRootPath ? { targetRootPath } : {}) }),
+  linkRuleFiles: (id: string, targetRootPath?: string) =>
+    apiPost<RuleLinkResult>(`/api/projects/${id}/rule-sync/link`, { ...(targetRootPath ? { targetRootPath } : {}) }),
+  unlinkRuleFiles: (id: string, targetRootPath?: string) =>
+    apiPost<RuleLinkResult>(`/api/projects/${id}/rule-sync/unlink`, { ...(targetRootPath ? { targetRootPath } : {}) }),
   commitRuleSync: (id: string, direction: RuleSyncDirection, targetRootPath?: string) =>
     apiPost<RuleSyncCommitResult>(`/api/projects/${id}/rule-sync/commit`, { direction, ...(targetRootPath ? { targetRootPath } : {}) }),
   repairCandidates: (id: string) => apiGet<ProjectRepairCandidate[]>(`/api/projects/${id}/repair-candidates`),

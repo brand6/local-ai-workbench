@@ -53,6 +53,10 @@ const mcpTargetSortOrder: McpHubTargetToolId[] = [
 ];
 const traeSoloMcpUnsupportedReason = "TRAE Work 官方文档说明通过设置界面手动配置 MCP JSON，未提供项目级 MCP 配置文件路径";
 
+interface ProjectMcpApplyOptions {
+  replaceTarget?: boolean;
+}
+
 interface ExtractedServerCandidates {
   candidates: ServerCandidate[];
   failed: McpHubImportFailure[];
@@ -169,7 +173,8 @@ export function applyProjectMcpServer(
   project: Project,
   toolId: McpHubTargetToolId,
   serverId: string,
-  config?: AppConfig
+  config?: AppConfig,
+  options: ProjectMcpApplyOptions = {}
 ): ProjectMcpApplyResult {
   ensureBuiltInMcpHubServers(database);
   const server = database.getMcpHubServer(serverId);
@@ -182,10 +187,16 @@ export function applyProjectMcpServer(
   const appliedFingerprint = renderedFingerprint(rendered);
   const existingBinding = database.getProjectMcpBinding(project.id, project.rootPath, toolId, server.serverId);
   const current = readRenderedConfigEntry(target.configPath, toolId, server.serverId);
-  if (!existingBinding && current && current.fingerprint !== appliedFingerprint && !isEquivalentLocalMcpEntry(toolId, server.serverId, current.value, server, project.rootPath)) {
+  if (
+    !existingBinding &&
+    current &&
+    current.fingerprint !== appliedFingerprint &&
+    !isEquivalentLocalMcpEntry(toolId, server.serverId, current.value, server, project.rootPath) &&
+    !options.replaceTarget
+  ) {
     throw new Error("同名 MCP entry 已存在且不属于 McpHub，未覆盖本地配置");
   }
-  ensureMcpBindingCurrent(database, target.configPath, existingBinding);
+  if (!options.replaceTarget) ensureMcpBindingCurrent(database, target.configPath, existingBinding);
   const backup = backupProjectLocalTarget(project.rootPath, target.configPath, "McpHub", "mcp");
   writeRenderedConfig(target.configPath, toolId, server.serverId, rendered);
   const timestamp = nowIso();

@@ -23,7 +23,9 @@ import {
   createRuleTemplateFile,
   DEFAULT_CLAUDE_RULE_TEMPLATE,
   getRuleSyncStatus,
-  prepareRuleFileCreate
+  linkRuleFiles,
+  prepareRuleFileCreate,
+  unlinkRuleFiles
 } from "../src/server/skillhub/ruleSync.js";
 import { listProjectSkillTargetsState, listProjectToolTargets, setProjectSkillTargets, updateProjectToolTargets } from "../src/server/skillhub/projectSkills.js";
 import { toolIds, type AppConfig, type Project, type SkillHubSkill, type SkillHubSource, type ToolId } from "../src/shared/types.js";
@@ -964,6 +966,110 @@ describe("SkillHub", () => {
     expect(() => createRuleFile(project, "CLAUDE.md", "again")).toThrow("CLAUDE.md 已存在");
   });
 
+  it("detects rule hard link states by file identity", () => {
+    directory = testDir("skillhub-rule-link-states");
+
+    const missing = projectFixture(ruleCaseRoot(directory, "missing"));
+    expect(getRuleSyncStatus(missing).link).toMatchObject({ state: "both-missing", linked: false, canLink: false, canUnlink: false });
+
+    const onlyAgents = projectFixture(ruleCaseRoot(directory, "only-agents"));
+    fs.writeFileSync(path.join(onlyAgents.rootPath, "AGENTS.md"), "rules\n", "utf8");
+    expect(getRuleSyncStatus(onlyAgents).link).toMatchObject({ state: "only-agents", linked: false, canLink: true, canUnlink: false });
+
+    const onlyClaude = projectFixture(ruleCaseRoot(directory, "only-claude"));
+    fs.writeFileSync(path.join(onlyClaude.rootPath, "CLAUDE.md"), "rules\n", "utf8");
+    expect(getRuleSyncStatus(onlyClaude).link).toMatchObject({ state: "only-claude", linked: false, canLink: true, canUnlink: false });
+
+    const sameContent = projectFixture(ruleCaseRoot(directory, "same-content"));
+    fs.writeFileSync(path.join(sameContent.rootPath, "AGENTS.md"), "rules\n", "utf8");
+    fs.writeFileSync(path.join(sameContent.rootPath, "CLAUDE.md"), "rules\n", "utf8");
+    expect(sameRuleFileIdentity(sameContent.rootPath)).toBe(false);
+    expect(getRuleSyncStatus(sameContent).link).toMatchObject({ state: "same-content", linked: false, canLink: true, canUnlink: false });
+
+    const differentContent = projectFixture(ruleCaseRoot(directory, "different-content"));
+    fs.writeFileSync(path.join(differentContent.rootPath, "AGENTS.md"), "agents\n", "utf8");
+    fs.writeFileSync(path.join(differentContent.rootPath, "CLAUDE.md"), "claude\n", "utf8");
+    expect(getRuleSyncStatus(differentContent).link).toMatchObject({ state: "different-content", linked: false, canLink: false, canUnlink: false });
+
+    const linked = projectFixture(ruleCaseRoot(directory, "linked"));
+    fs.writeFileSync(path.join(linked.rootPath, "AGENTS.md"), "rules\n", "utf8");
+    fs.linkSync(path.join(linked.rootPath, "AGENTS.md"), path.join(linked.rootPath, "CLAUDE.md"));
+    expect(sameRuleFileIdentity(linked.rootPath)).toBe(true);
+    expect(getRuleSyncStatus(linked).link).toMatchObject({ state: "linked", linked: true, canLink: false, canUnlink: true });
+  });
+
+  it("converts no-conflict rule files to hard links", () => {
+    directory = testDir("skillhub-rule-link-actions");
+
+    const onlyAgents = projectFixture(ruleCaseRoot(directory, "only-agents"));
+    fs.writeFileSync(path.join(onlyAgents.rootPath, "AGENTS.md"), "agents rules\n", "utf8");
+    const linkedFromAgents = linkRuleFiles(onlyAgents);
+    expect(linkedFromAgents).toMatchObject({ action: "linked", status: { link: { state: "linked", linked: true } } });
+    expect(fs.readFileSync(path.join(onlyAgents.rootPath, "CLAUDE.md"), "utf8")).toBe("agents rules\n");
+    expect(sameRuleFileIdentity(onlyAgents.rootPath)).toBe(true);
+
+    const onlyClaude = projectFixture(ruleCaseRoot(directory, "only-claude"));
+    fs.writeFileSync(path.join(onlyClaude.rootPath, "CLAUDE.md"), "claude rules\n", "utf8");
+    linkRuleFiles(onlyClaude);
+    expect(fs.readFileSync(path.join(onlyClaude.rootPath, "AGENTS.md"), "utf8")).toBe("claude rules\n");
+    expect(sameRuleFileIdentity(onlyClaude.rootPath)).toBe(true);
+
+    const sameContent = projectFixture(ruleCaseRoot(directory, "same-content"));
+    fs.writeFileSync(path.join(sameContent.rootPath, "AGENTS.md"), "shared rules\n", "utf8");
+    fs.writeFileSync(path.join(sameContent.rootPath, "CLAUDE.md"), "shared rules\n", "utf8");
+    linkRuleFiles(sameContent);
+    expect(fs.readFileSync(path.join(sameContent.rootPath, "AGENTS.md"), "utf8")).toBe("shared rules\n");
+    expect(fs.readFileSync(path.join(sameContent.rootPath, "CLAUDE.md"), "utf8")).toBe("shared rules\n");
+    expect(sameRuleFileIdentity(sameContent.rootPath)).toBe(true);
+  });
+
+  it("blocks conflicting or missing rule link conversion and reports hard-link failures", () => {
+    directory = testDir("skillhub-rule-link-blocked");
+
+    const missing = projectFixture(ruleCaseRoot(directory, "missing"));
+    expect(() => linkRuleFiles(missing)).toThrow("至少需要一个规则文件");
+    expect(fs.existsSync(path.join(missing.rootPath, "AGENTS.md"))).toBe(false);
+    expect(fs.existsSync(path.join(missing.rootPath, "CLAUDE.md"))).toBe(false);
+
+    const differentContent = projectFixture(ruleCaseRoot(directory, "different-content"));
+    fs.writeFileSync(path.join(differentContent.rootPath, "AGENTS.md"), "agents\n", "utf8");
+    fs.writeFileSync(path.join(differentContent.rootPath, "CLAUDE.md"), "claude\n", "utf8");
+    expect(() => linkRuleFiles(differentContent)).toThrow("请先手动统一内容");
+    expect(fs.readFileSync(path.join(differentContent.rootPath, "CLAUDE.md"), "utf8")).toBe("claude\n");
+    expect(sameRuleFileIdentity(differentContent.rootPath)).toBe(false);
+
+    const onlyAgents = projectFixture(ruleCaseRoot(directory, "hard-link-failure"));
+    fs.writeFileSync(path.join(onlyAgents.rootPath, "AGENTS.md"), "rules\n", "utf8");
+    expect(() => linkRuleFiles(onlyAgents, { linkFile: () => { throw new Error("EPERM test"); } })).toThrow("创建 hard link 失败: EPERM test");
+    expect(fs.existsSync(path.join(onlyAgents.rootPath, "CLAUDE.md"))).toBe(false);
+
+    const sameContent = projectFixture(ruleCaseRoot(directory, "restore-on-failure"));
+    fs.writeFileSync(path.join(sameContent.rootPath, "AGENTS.md"), "rules\n", "utf8");
+    fs.writeFileSync(path.join(sameContent.rootPath, "CLAUDE.md"), "rules\n", "utf8");
+    expect(() => linkRuleFiles(sameContent, { linkFile: () => { throw new Error("cross-device"); } })).toThrow("创建 hard link 失败: cross-device");
+    expect(fs.readFileSync(path.join(sameContent.rootPath, "CLAUDE.md"), "utf8")).toBe("rules\n");
+    expect(sameRuleFileIdentity(sameContent.rootPath)).toBe(false);
+  });
+
+  it("unlinks hard-linked rules while preserving AGENTS.md and CLAUDE.md content", () => {
+    directory = testDir("skillhub-rule-unlink");
+    const project = projectFixture(ruleCaseRoot(directory, "repo"));
+    const agentsPath = path.join(project.rootPath, "AGENTS.md");
+    const claudePath = path.join(project.rootPath, "CLAUDE.md");
+    fs.writeFileSync(agentsPath, "shared rules\n", "utf8");
+    fs.linkSync(agentsPath, claudePath);
+    expect(sameRuleFileIdentity(project.rootPath)).toBe(true);
+
+    const result = unlinkRuleFiles(project);
+
+    expect(result).toMatchObject({ action: "unlinked", status: { link: { state: "same-content", linked: false } } });
+    expect(fs.readFileSync(agentsPath, "utf8")).toBe("shared rules\n");
+    expect(fs.readFileSync(claudePath, "utf8")).toBe("shared rules\n");
+    expect(sameRuleFileIdentity(project.rootPath)).toBe(false);
+
+    fs.writeFileSync(agentsPath, "changed agents\n", "utf8");
+    expect(fs.readFileSync(claudePath, "utf8")).toBe("shared rules\n");
+  });
   it("keeps the legacy CLAUDE.md template creator as a direct wrapper", () => {
     directory = testDir("skillhub-rule-template-legacy");
     const projectRoot = path.join(directory, "repo");
@@ -1000,6 +1106,17 @@ function skillText(name: string, description: string): string {
   return `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
 }
 
+function ruleCaseRoot(directory: string, name: string): string {
+  const root = path.join(directory, name);
+  fs.mkdirSync(root, { recursive: true });
+  return root;
+}
+
+function sameRuleFileIdentity(rootPath: string): boolean {
+  const agents = fs.statSync(path.join(rootPath, "AGENTS.md"));
+  const claude = fs.statSync(path.join(rootPath, "CLAUDE.md"));
+  return agents.dev === claude.dev && agents.ino === claude.ino && agents.ino !== 0;
+}
 function projectFixture(rootPath: string): Project {
   return {
     id: "project-1",

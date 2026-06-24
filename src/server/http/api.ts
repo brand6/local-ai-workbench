@@ -13,8 +13,14 @@ import {
   isProjectConfigTargetId,
   isProjectResourceDirectoryPreference,
   isTerminalMode,
+  oneClickSyncFeatures,
   isToolId,
   type AppConfig,
+  type OneClickSyncFeature,
+  type OneClickSyncItem,
+  type OneClickSyncResolutionAction,
+  type ProjectOneClickSyncResolveInput,
+  type ProjectOneClickSyncRunInput,
   type McpHubTargetToolId,
   type PluginHubComponentRef,
   type ProjectConfigTargetId,
@@ -150,7 +156,8 @@ import {
   listProjectCliActions
 } from "../projectCli/projectCliActions.js";
 import { ProjectServiceError } from "../projectServices/projectServices.js";
-import { applyRuleSync, commitRuleSyncTarget, createRuleFile, createRuleTemplateFile, getRuleSyncStatus, openRuleFile, prepareRuleFileCreate } from "../skillhub/ruleSync.js";
+import { getProjectOneClickSyncOptions, resolveProjectOneClickSyncItem, runProjectOneClickSync } from "../projectSync/oneClickSync.js";
+import { applyRuleSync, commitRuleSyncTarget, createRuleFile, createRuleTemplateFile, getRuleSyncStatus, linkRuleFiles, openRuleFile, prepareRuleFileCreate, unlinkRuleFiles } from "../skillhub/ruleSync.js";
 import { listProjectSkillTargetsState, listProjectToolTargets, setProjectSkillTargets, unavailableProjectToolIds, updateProjectToolTargets } from "../skillhub/projectSkills.js";
 import type { AppContext } from "../appContext.js";
 import type { SessionIndexRunResult } from "../scanning/sessionIndexService.js";
@@ -1030,6 +1037,51 @@ export function installApi(app: Express, context: AppContext): void {
     response.json(updateProjectToolTargets(context.database(), project, toolIds, context.config()));
   });
 
+  app.get("/api/projects/:id/one-click-sync/options", (request, response) => {
+    const dataDir = requireDataDir(context, response);
+    const project = projectSkillScopeFromRequest(context, request, response);
+    if (!dataDir || !project) return;
+    const sourceToolId = isProjectConfigTargetId(request.query.sourceToolId) ? request.query.sourceToolId : null;
+    const targetToolId = isProjectConfigTargetId(request.query.targetToolId) ? request.query.targetToolId : null;
+    try {
+      response.json(getProjectOneClickSyncOptions(context.database(), dataDir, project, { sourceToolId, targetToolId }, context.config()));
+    } catch (error) {
+      response.status(400).json({ error: "project-one-click-sync-options-failed", reason: error instanceof Error ? error.message : "project-one-click-sync-options-failed" });
+    }
+  });
+
+  app.post("/api/projects/:id/one-click-sync/run", (request, response) => {
+    const dataDir = requireDataDir(context, response);
+    const project = projectSkillScopeFromRequest(context, request, response);
+    const input = oneClickSyncRunInputBody(request);
+    if (!dataDir || !project) return;
+    if (!input) {
+      response.status(400).json({ error: "sourceToolId, targetToolId, and features are required" });
+      return;
+    }
+    try {
+      response.json(runProjectOneClickSync(context.database(), dataDir, project, input, context.config()));
+    } catch (error) {
+      response.status(400).json({ error: "project-one-click-sync-failed", reason: error instanceof Error ? error.message : "project-one-click-sync-failed" });
+    }
+  });
+
+  app.post("/api/projects/:id/one-click-sync/resolve", (request, response) => {
+    const dataDir = requireDataDir(context, response);
+    const project = projectSkillScopeFromRequest(context, request, response);
+    const input = oneClickSyncResolveInputBody(request);
+    if (!dataDir || !project) return;
+    if (!input) {
+      response.status(400).json({ error: "item and action are required" });
+      return;
+    }
+    try {
+      response.json(resolveProjectOneClickSyncItem(context.database(), dataDir, project, input, context.config()));
+    } catch (error) {
+      response.status(400).json({ error: "project-one-click-sync-resolve-failed", reason: error instanceof Error ? error.message : "project-one-click-sync-resolve-failed" });
+    }
+  });
+
   app.get("/api/projects/:id/cli-actions", (request, response) => {
     const project = projectSkillScopeFromRequest(context, request, response);
     if (!project) return;
@@ -1658,6 +1710,26 @@ export function installApi(app: Express, context: AppContext): void {
     }
   });
 
+  app.post("/api/projects/:id/rule-sync/link", (request, response) => {
+    const project = projectSkillScopeFromRequest(context, request, response);
+    if (!project) return;
+    try {
+      response.json(linkRuleFiles(project));
+    } catch (error) {
+      response.status(400).json({ error: "rule-link-failed", reason: error instanceof Error ? error.message : "rule-link-failed" });
+    }
+  });
+
+  app.post("/api/projects/:id/rule-sync/unlink", (request, response) => {
+    const project = projectSkillScopeFromRequest(context, request, response);
+    if (!project) return;
+    try {
+      response.json(unlinkRuleFiles(project));
+    } catch (error) {
+      response.status(400).json({ error: "rule-unlink-failed", reason: error instanceof Error ? error.message : "rule-unlink-failed" });
+    }
+  });
+
   app.post("/api/projects/:id/rule-sync/commit", (request, response) => {
     const project = projectSkillScopeFromRequest(context, request, response);
     if (!project) return;
@@ -2241,6 +2313,64 @@ function targetRootPathFromRequest(request: Request): string | null {
   const queryValue = typeof request.query.targetRootPath === "string" ? request.query.targetRootPath : null;
   const value = (bodyValue ?? queryValue)?.trim();
   return value ? value : null;
+}
+
+function oneClickSyncRunInputBody(request: Request): ProjectOneClickSyncRunInput | null {
+  const sourceToolId = isProjectConfigTargetId(request.body?.sourceToolId) ? request.body.sourceToolId : null;
+  const targetToolId = isProjectConfigTargetId(request.body?.targetToolId) ? request.body.targetToolId : null;
+  const features = oneClickSyncFeaturesBody(request.body?.features);
+  if (!sourceToolId || !targetToolId || !features) return null;
+  return {
+    sourceToolId,
+    targetToolId,
+    features,
+    overwrite: Boolean(request.body?.overwrite)
+  };
+}
+
+function oneClickSyncResolveInputBody(request: Request): ProjectOneClickSyncResolveInput | null {
+  const item = oneClickSyncItemBody(request.body?.item);
+  const action = oneClickSyncResolutionActionBody(request.body?.action);
+  return item && action ? { item, action } : null;
+}
+
+function isOneClickSyncFeature(value: unknown): value is OneClickSyncFeature {
+  return typeof value === "string" && (oneClickSyncFeatures as readonly string[]).includes(value);
+}
+
+function oneClickSyncFeaturesBody(value: unknown): OneClickSyncFeature[] | null {
+  if (!Array.isArray(value)) return null;
+  const features: OneClickSyncFeature[] = [];
+  for (const item of value) {
+    if (!isOneClickSyncFeature(item)) return null;
+    if (!features.includes(item)) features.push(item);
+  }
+  return features;
+}
+
+function oneClickSyncResolutionActionBody(value: unknown): OneClickSyncResolutionAction | null {
+  return value === "none" ||
+    value === "overwrite-target" ||
+    value === "use-hub-truth" ||
+    value === "link-existing" ||
+    value === "overwrite-center" ||
+    value === "save-source-as-suite"
+    ? value
+    : null;
+}
+
+function oneClickSyncItemBody(value: unknown): OneClickSyncItem | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  const feature = isOneClickSyncFeature(item.feature) ? item.feature : null;
+  const id = typeof item.id === "string" ? item.id : null;
+  const resourceId = typeof item.resourceId === "string" ? item.resourceId : null;
+  const resourceLabel = typeof item.resourceLabel === "string" ? item.resourceLabel : null;
+  const sourceToolId = isProjectConfigTargetId(item.sourceToolId) ? item.sourceToolId : null;
+  const targetToolId = isProjectConfigTargetId(item.targetToolId) ? item.targetToolId : null;
+  const message = typeof item.message === "string" ? item.message : "需要选择";
+  if (!feature || !id || !resourceId || !resourceLabel || !sourceToolId || !targetToolId) return null;
+  return { id, feature, resourceId, resourceLabel, sourceToolId, targetToolId, message };
 }
 
 function refreshModeBody(request: Request): RefreshMode | null {

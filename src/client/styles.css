@@ -871,6 +871,41 @@ label,
   min-width: 0;
 }
 
+.rule-link-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 70%);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rule-link-summary strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.rule-link-summary small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rule-link-summary.linked {
+  border-color: color-mix(in srgb, var(--success) 26%, var(--border));
+  background: color-mix(in srgb, var(--success-soft) 54%, var(--surface));
+}
+
+.rule-link-summary.blocked {
+  border-color: color-mix(in srgb, var(--danger) 24%, var(--border));
+  background: var(--danger-soft);
+}
 .rule-sync-file-list {
   display: grid;
   gap: 8px;
@@ -3631,5 +3666,92 @@ dd {
 
   .project-hook-tool-summary {
     justify-self: start;
+  }
+}
+
+.one-click-sync-dialog {
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 112px);
+  overflow: auto;
+}
+
+.one-click-sync-dialog header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.one-click-sync-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.one-click-sync-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.one-click-sync-features legend {
+  width: 100%;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.one-click-overwrite {
+  width: fit-content;
+}
+
+.one-click-sync-result {
+  display: grid;
+  gap: 10px;
+}
+
+.one-click-sync-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.one-click-sync-result-group {
+  display: grid;
+  gap: 8px;
+}
+
+.one-click-sync-result-row,
+.one-click-sync-choice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.one-click-sync-result-row span,
+.one-click-sync-choice-row span {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.one-click-sync-choice-row select {
+  min-width: 148px;
+}
+
+@media (max-width: 720px) {
+  .one-click-sync-grid,
+  .one-click-sync-result-row,
+  .one-click-sync-choice-row {
+    grid-template-columns: 1fr;
   }
 }
