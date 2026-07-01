@@ -137,6 +137,104 @@ describe("Project CLI API", () => {
     expect(runner.executed).toEqual([]);
   });
 
+  it("offers a Playwright project dependency install action without hiding Playwright commands", async () => {
+    directory = testDir("project-cli-playwright");
+    const npmPath = "C:\\Program Files\\nodejs\\npm.cmd";
+    const playwrightPath = "C:\\Users\\brand\\AppData\\Roaming\\npm\\playwright.cmd";
+    const runner = new FakeCliRunner({
+      lookups: {
+        npm: [npmPath],
+        playwright: [playwrightPath]
+      }
+    });
+    context = new AppContext(directory, { cliHub: { commandRunner: runner } });
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    const projectRoot = path.join(directory, "repo");
+    const childRoot = path.join(projectRoot, "packages", "app");
+    fs.mkdirSync(childRoot, { recursive: true });
+    fs.writeFileSync(path.join(childRoot, "package.json"), JSON.stringify({ name: "app", private: true }, null, 2));
+
+    const added = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: true })
+      .expect(201);
+
+    await request(app)
+      .post("/api/clihub/discovery/refresh")
+      .send({ cliId: "npm", includeDetails: false })
+      .expect(200);
+    await request(app)
+      .post("/api/clihub/discovery/refresh")
+      .send({ cliId: "playwright", includeDetails: false })
+      .expect(200);
+
+    const listed = await request(app)
+      .get(`/api/projects/${added.body.project.id}/cli-actions`)
+      .query({ targetRootPath: childRoot })
+      .expect(200);
+    const playwrightGroup = listed.body.groups.find((group: { cliId: string }) => group.cliId === "playwright");
+    expect(playwrightGroup).toMatchObject({
+      cliId: "playwright",
+      displayName: "Playwright",
+      availability: { state: "available" }
+    });
+    expect(playwrightGroup.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          actionId: "playwright:add-dev-dependency",
+          cliId: "playwright",
+          label: "安装项目依赖",
+          command: "npm",
+          args: ["install", "--save-dev", "@playwright/test"],
+          commandText: "npm install --save-dev @playwright/test",
+          cwd: childRoot,
+          executionMode: "terminal",
+          writesProject: true,
+          requiresConfirmation: true,
+          affectedPaths: [path.join(childRoot, "package.json"), path.join(childRoot, "package-lock.json"), path.join(childRoot, "node_modules")],
+          resolvedPaths: [npmPath],
+          availability: expect.objectContaining({
+            state: "available",
+            cliHubCliId: "npm"
+          })
+        })
+      ])
+    );
+    expect(playwrightGroup.commands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          commandId: "test",
+          label: "运行测试",
+          command: "playwright",
+          args: ["test"],
+          resolvedPaths: [playwrightPath]
+        })
+      ])
+    );
+
+    const install = await request(app)
+      .post(`/api/projects/${added.body.project.id}/cli-actions/${encodeURIComponent("playwright:add-dev-dependency")}/execute`)
+      .send({ targetRootPath: childRoot, dryRun: true })
+      .expect(200);
+    expect(install.body).toMatchObject({
+      actionId: "playwright:add-dev-dependency",
+      cliId: "playwright",
+      label: "安装项目依赖",
+      command: "npm",
+      args: ["install", "--save-dev", "@playwright/test"],
+      commandText: "npm install --save-dev @playwright/test",
+      cwd: childRoot,
+      executionMode: "terminal",
+      status: "launched",
+      launch: {
+        launched: true,
+        host: expectedProjectCliTerminalHost(),
+        command: { command: npmPath, args: ["install", "--save-dev", "@playwright/test"], cwd: childRoot }
+      }
+    });
+    expect(runner.executed).toEqual([]);
+  });
+
   it("lists and runs built-in CodeGraph actions for the selected project group without requiring a real install", async () => {
     directory = testDir("project-cli-api");
     const codegraphPath = "C:\\tools\\codegraph.cmd";
@@ -156,16 +254,34 @@ describe("Project CLI API", () => {
       .get(`/api/projects/${added.body.project.id}/cli-actions`)
       .query({ targetRootPath: childRoot })
       .expect(200);
-    expect(undiscovered.body.groups).toEqual([
-      expect.objectContaining({
-        cliId: "codegraph",
-        displayName: "CodeGraph",
-        availability: expect.objectContaining({
-          state: "unknown",
-          cliHubCliId: "codegraph"
+    expect(undiscovered.body.groups).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          cliId: "codegraph",
+          displayName: "CodeGraph",
+          availability: expect.objectContaining({
+            state: "unknown",
+            cliHubCliId: "codegraph"
+          })
+        }),
+        expect.objectContaining({
+          cliId: "playwright",
+          displayName: "Playwright",
+          actions: expect.arrayContaining([
+            expect.objectContaining({
+              actionId: "playwright:add-dev-dependency",
+              command: "npm",
+              args: ["install", "--save-dev", "@playwright/test"],
+              cwd: childRoot,
+              availability: expect.objectContaining({
+                state: "unknown",
+                cliHubCliId: "npm"
+              })
+            })
+          ])
         })
-      })
-    ]);
+      ])
+    );
 
     await request(app)
       .post("/api/clihub/discovery/refresh")
@@ -193,16 +309,15 @@ describe("Project CLI API", () => {
       .expect(200);
     expect(listed.body).toMatchObject({
       projectId: added.body.project.id,
-      targetRootPath: childRoot,
-      groups: [
-        {
-          cliId: "codegraph",
-          displayName: "CodeGraph",
-          availability: { state: "available" }
-        }
-      ]
+      targetRootPath: childRoot
     });
-    expect(listed.body.groups[0].actions).toEqual(
+    const codegraphGroup = listed.body.groups.find((group: { cliId: string }) => group.cliId === "codegraph");
+    expect(codegraphGroup).toMatchObject({
+      cliId: "codegraph",
+      displayName: "CodeGraph",
+      availability: { state: "available" }
+    });
+    expect(codegraphGroup.actions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           actionId: "codegraph:init",
@@ -221,7 +336,7 @@ describe("Project CLI API", () => {
         })
       ])
     );
-    expect(listed.body.groups[0].commands ?? []).toEqual([]);
+    expect(codegraphGroup.commands ?? []).toEqual([]);
 
     const status = await request(app)
       .post(`/api/projects/${added.body.project.id}/cli-actions/${encodeURIComponent("codegraph:status")}/execute`)

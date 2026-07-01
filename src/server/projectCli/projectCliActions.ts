@@ -25,11 +25,13 @@ interface ProjectCliActionDefinition {
   cliDisplayName: string;
   label: string;
   defaultCommand: string;
+  commandCliId?: string;
   args: string[];
   executionMode: ProjectCliActionExecutionMode;
   writesProject: boolean;
   requiresConfirmation: boolean;
   affectedSubpaths: string[];
+  suppressCommandTemplates?: boolean;
 }
 
 interface ProjectCliCommandDefinition {
@@ -105,10 +107,26 @@ const projectCliActions: ProjectCliActionDefinition[] = [
     writesProject: true,
     requiresConfirmation: true,
     affectedSubpaths: [".codegraph"]
+  },
+  {
+    actionId: "playwright:add-dev-dependency",
+    cliId: "playwright",
+    cliDisplayName: "Playwright",
+    label: "安装项目依赖",
+    defaultCommand: "npm",
+    commandCliId: "npm",
+    args: ["install", "--save-dev", "@playwright/test"],
+    executionMode: "terminal",
+    writesProject: true,
+    requiresConfirmation: true,
+    affectedSubpaths: ["package.json", "package-lock.json", "node_modules"],
+    suppressCommandTemplates: false
   }
 ];
 
-const projectCliActionCliIds = new Set(projectCliActions.map((action) => action.cliId));
+const projectCliCommandSuppressionCliIds = new Set(
+  projectCliActions.filter((action) => action.suppressCommandTemplates !== false).map((action) => action.cliId)
+);
 
 const projectCliCommandTemplates: Record<string, ProjectCliCommandDefinition[]> = {
   git: [
@@ -338,6 +356,12 @@ export function listProjectCliActions(database: AppDatabase, project: Project): 
   for (const command of commands) {
     const current = groups.get(command.cliId);
     if (current) {
+      current.availability = {
+        state: "available",
+        reason: null,
+        cliHubCliId: command.cliId,
+        cliHubAvailabilityState: "available"
+      };
       current.commands = [...(current.commands ?? []), command];
       continue;
     }
@@ -519,8 +543,8 @@ function materializeAction(database: AppDatabase, project: Project, definition: 
   const availability = availabilityFromCli(cli.cliId, cli.availabilityState);
   return [{
     actionId: definition.actionId,
-    cliId: cli.cliId,
-    cliDisplayName: cli?.displayName ?? definition.cliDisplayName,
+    cliId: definition.cliId,
+    cliDisplayName: definition.cliDisplayName,
     label: definition.label,
     command,
     args: definition.args,
@@ -539,12 +563,13 @@ function materializeAction(database: AppDatabase, project: Project, definition: 
 
 function findProjectCli(database: AppDatabase, definition: ProjectCliActionDefinition): CliHubCli | null {
   const command = definition.defaultCommand.toLowerCase();
+  const expectedCliId = definition.commandCliId ?? definition.cliId;
   const candidates = database
     .listCliHubClis()
     .filter((cli) => cli.commandNames.some((commandName) => commandName.toLowerCase() === command));
   return (
     candidates.find((cli) => cli.sourceType === "custom" && cli.availabilityState === "available") ??
-    candidates.find((cli) => cli.cliId === definition.cliId) ??
+    candidates.find((cli) => cli.cliId === expectedCliId) ??
     candidates.find((cli) => cli.sourceType === "custom") ??
     null
   );
@@ -557,7 +582,7 @@ function installedProjectCliCommands(database: AppDatabase, project: Project): P
       (cli) =>
         (cli.kind === "function" || cli.kind === "dependency") &&
         cli.availabilityState === "available" &&
-        !projectCliActionCliIds.has(cli.cliId)
+        !projectCliCommandSuppressionCliIds.has(cli.cliId)
     )
     .flatMap((cli) =>
       cli.commandNames.flatMap((command) =>

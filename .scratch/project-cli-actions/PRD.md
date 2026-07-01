@@ -87,6 +87,7 @@ This feature should use the same product boundary as other project-side Hub pane
 
 ## Comments
 
+- 2026-07-01：根据 Playwright 反馈补充边界：全局 `playwright` CLI 或全局 `@playwright/test` 只表示本机命令可用，不表示当前 Project Group 已安装项目本地 dev dependency；Project CLI 的 Playwright 组提供 `npm install --save-dev @playwright/test` 受控动作，在当前 `targetRootPath` 显式写入项目依赖。
 - 2026-06-24：根据反馈调整 CodeGraph 为 CliHub 内置 `function` CLI，提供 npm 和官方 Windows PowerShell 安装渠道；Project CLI 动作直接从内置 CodeGraph 行展示，命令名仍由 CliHub 的 `commandNames` 提供。
 - 2026-06-08：根据反馈补充边界：项目 CLI 面板动态展示 AI 项目管理系统 CliHub 中已安装的 `function` / `dependency` CLI 命令，例如 `gh`、`git`、`node`；这些命令展示不等于允许任意执行，只有 registry 显式定义的项目动作才显示执行按钮。
 - 2026-06-08：项目 CLI 面板展示结构调整为第一层 `CLI` 名称，展开后显示该 CLI 的命令、用途描述、参数输入框和执行按钮；参数只解析为 argv 并传给 CliHub 已发现的命令，cwd 固定为当前 Project Group。
