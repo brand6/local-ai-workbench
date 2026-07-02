@@ -101,7 +101,21 @@ describe("HookHub", () => {
     directory = testDir("hookhub-codex-autocommit-companion");
     const db = new AppDatabase(directory);
     const projectRoot = path.join(directory, "repo");
-    fs.mkdirSync(projectRoot, { recursive: true });
+    const codexDir = path.join(projectRoot, ".codex");
+    fs.mkdirSync(codexDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(codexDir, "hooks.json"),
+      JSON.stringify(
+        {
+          model: "gpt-5",
+          Stop: [{ hooks: [{ type: "command", command: "legacy-root" }] }],
+          hooks: { Stop: [{ hooks: [{ type: "command", command: "old-nested" }] }] }
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
     const project = db.addProject(projectRoot).project;
     db.replaceProjectToolTargets(project.id, ["codex"]);
     const codexAutoCommitPayload = {
@@ -120,11 +134,13 @@ describe("HookHub", () => {
     };
     const suite = createHookHubSuite(db, { name: "Codex auto commit", payloads: { codex: codexAutoCommitPayload } });
 
-    applyHookHubSuiteToProject(db, project, "codex", suite.suiteId);
+    applyHookHubSuiteToProject(db, project, "codex", suite.suiteId, { mode: "overwrite" });
     const configPath = path.join(projectRoot, ".codex", "hooks.json");
     const scriptPath = path.join(projectRoot, ".codex", "hooks", "codex-autocommit.ps1");
 
-    expect(JSON.parse(fs.readFileSync(configPath, "utf8")).hooks).toEqual(codexAutoCommitPayload);
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    expect(config).toMatchObject({ model: "gpt-5", hooks: codexAutoCommitPayload });
+    expect(config.Stop).toBeUndefined();
     expect(fs.existsSync(scriptPath)).toBe(true);
     const script = fs.readFileSync(scriptPath, "utf8");
     expect(script).toContain("git add");

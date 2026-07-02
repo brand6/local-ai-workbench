@@ -76,6 +76,7 @@ const supportedToolIds: HookHubSupportedToolId[] = ["claude", "codex", "qwen", "
 const projectWritebackToolIds: Exclude<HookHubSupportedToolId, "kimi">[] = ["claude", "codex", "qwen", "qoder", "codebuddy"];
 const codexAutoCommitScriptReference = ".codex/hooks/codex-autocommit.ps1";
 const codexAutoCommitScriptRelativePath = path.join(".codex", "hooks", "codex-autocommit.ps1");
+const codexHookEventNames = new Set(["PreToolUse", "PostToolUse", "Notification", "UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "SubagentStop", "PreCompact"]);
 const codexAutoCommitScript = String.raw`$ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
@@ -1036,8 +1037,15 @@ function writeHooksSection(toolId: HookHubSupportedToolId, configPath: string, h
       : isRecord(container.value)
         ? { ...container.value }
         : {};
+  if (toolId === "codex") pruneCodexLegacyRootHooks(base);
   base.hooks = hooks;
   fs.writeFileSync(configPath, `${stableJson(base, 2)}\n`, "utf8");
+}
+
+function pruneCodexLegacyRootHooks(config: Record<string, unknown>): void {
+  for (const eventName of codexHookEventNames) {
+    delete config[eventName];
+  }
 }
 
 function materializeHookCompanionFiles(toolId: HookHubSupportedToolId, projectRoot: string, hooks: unknown): void {
