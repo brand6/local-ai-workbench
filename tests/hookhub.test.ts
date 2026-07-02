@@ -97,6 +97,53 @@ describe("HookHub", () => {
     expect(hookSuitePayloadForTool({ claude: claudeAutoCommitPayload, codex: codexAutoCommitPayload }, "codex")).toEqual(codexAutoCommitPayload);
   });
 
+  it("materializes Codex auto-commit companion script during apply and sync", () => {
+    directory = testDir("hookhub-codex-autocommit-companion");
+    const db = new AppDatabase(directory);
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    const project = db.addProject(projectRoot).project;
+    db.replaceProjectToolTargets(project.id, ["codex"]);
+    const codexAutoCommitPayload = {
+      Stop: [
+        {
+          hooks: [
+            {
+              type: "command",
+              command: String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\.codex\hooks\codex-autocommit.ps1"`,
+              commandWindows: String.raw`powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\.codex\hooks\codex-autocommit.ps1"`,
+              timeout: 120
+            }
+          ]
+        }
+      ]
+    };
+    const suite = createHookHubSuite(db, { name: "Codex auto commit", payloads: { codex: codexAutoCommitPayload } });
+
+    applyHookHubSuiteToProject(db, project, "codex", suite.suiteId);
+    const configPath = path.join(projectRoot, ".codex", "hooks.json");
+    const scriptPath = path.join(projectRoot, ".codex", "hooks", "codex-autocommit.ps1");
+
+    expect(JSON.parse(fs.readFileSync(configPath, "utf8")).hooks).toEqual(codexAutoCommitPayload);
+    expect(fs.existsSync(scriptPath)).toBe(true);
+    const script = fs.readFileSync(scriptPath, "utf8");
+    expect(script).toContain("git add");
+    expect(script).toContain("$PSScriptRoot");
+    expect(script).not.toContain("github-repo-manager");
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")).toMatchObject({ status: "current" });
+
+    fs.rmSync(scriptPath, { force: true });
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")).toMatchObject({
+      status: "outdated",
+      reason: expect.stringContaining(path.join(".codex", "hooks", "codex-autocommit.ps1"))
+    });
+
+    const sync = syncHookHubSuiteToEnabledProjects(db, suite.suiteId);
+    expect(sync.updated.map((item) => item.toolId)).toEqual(["codex"]);
+    expect(fs.existsSync(scriptPath)).toBe(true);
+    expect(listProjectHookState(db, project).tools.find((tool) => tool.toolId === "codex")).toMatchObject({ status: "current" });
+    db.close();
+  });
   it("applies and syncs converted Claude hook suites to Qwen", () => {
     directory = testDir("hookhub-qwen-converted-claude");
     const db = new AppDatabase(directory);

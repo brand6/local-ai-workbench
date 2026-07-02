@@ -74,6 +74,112 @@ interface JsonContainer {
 
 const supportedToolIds: HookHubSupportedToolId[] = ["claude", "codex", "qwen", "qoder", "kimi", "codebuddy"];
 const projectWritebackToolIds: Exclude<HookHubSupportedToolId, "kimi">[] = ["claude", "codex", "qwen", "qoder", "codebuddy"];
+const codexAutoCommitScriptReference = ".codex/hooks/codex-autocommit.ps1";
+const codexAutoCommitScriptRelativePath = path.join(".codex", "hooks", "codex-autocommit.ps1");
+const codexAutoCommitScript = String.raw`$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+$repoRoot = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")
+$logPath = Join-Path $repoRoot.Path ".codex-autocommit.log"
+$gitBaseArgs = @("-c", "core.excludesfile=", "-C", $repoRoot.Path)
+$lastGitOutput = @()
+
+function Write-HookLog {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string] $Message
+  )
+
+  $timestamp = Get-Date -Format "yyyy-MM-ddTHH:mm:ss.fffK"
+  Add-Content -LiteralPath $logPath -Value "[$timestamp] $Message" -Encoding ASCII
+}
+
+function Invoke-Git {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string[]] $Arguments
+  )
+
+  $output = & git @gitBaseArgs @Arguments 2>&1
+  $exitCode = $LASTEXITCODE
+
+  $script:lastGitOutput = @()
+  if ($null -ne $output) {
+    $script:lastGitOutput = @($output | ForEach-Object { $_.ToString() } | Where-Object { $_ })
+  }
+
+  return [int] $exitCode
+}
+
+function Write-GitFailure {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string] $Message
+  )
+
+  Write-HookLog $Message
+  [Console]::Error.WriteLine($Message)
+  foreach ($line in $script:lastGitOutput) {
+    Write-HookLog "git: $line"
+    [Console]::Error.WriteLine($line)
+  }
+}
+
+$sha = [System.Security.Cryptography.SHA256]::Create()
+try {
+  $repoKeyBytes = [System.Text.Encoding]::UTF8.GetBytes($repoRoot.Path.ToLowerInvariant())
+  $repoKey = [BitConverter]::ToString($sha.ComputeHash($repoKeyBytes)).Replace("-", "").Substring(0, 16)
+} finally {
+  $sha.Dispose()
+}
+
+$mutex = New-Object System.Threading.Mutex($false, "Global\CodexAutoCommit-$repoKey")
+$hasMutex = $mutex.WaitOne(0)
+if (-not $hasMutex) {
+  exit 0
+}
+
+try {
+Write-HookLog "start repo=$($repoRoot.Path) pid=$PID"
+
+$exitCode = Invoke-Git -Arguments @("add", "-A")
+Write-HookLog "git add exit=$exitCode"
+if ($exitCode -ne 0) {
+  Write-GitFailure "codex-autocommit: git add failed with exit code $exitCode"
+  exit $exitCode
+}
+
+$diffExitCode = Invoke-Git -Arguments @("diff", "--cached", "--quiet")
+Write-HookLog "git diff --cached --quiet exit=$diffExitCode"
+if ($diffExitCode -eq 0) {
+  Write-HookLog "no staged changes"
+  exit 0
+}
+if ($diffExitCode -ne 1) {
+  Write-GitFailure "codex-autocommit: git diff --cached failed with exit code $diffExitCode"
+  exit $diffExitCode
+}
+
+$exitCode = Invoke-Git -Arguments @("commit", "-m", "chore: codex auto-commit")
+Write-HookLog "git commit exit=$exitCode"
+if ($exitCode -ne 0) {
+  Write-GitFailure "codex-autocommit: git commit failed with exit code $exitCode"
+  exit $exitCode
+}
+
+$headExitCode = Invoke-Git -Arguments @("rev-parse", "--short", "HEAD")
+if ($headExitCode -eq 0 -and $script:lastGitOutput.Count -gt 0) {
+  Write-HookLog "committed head=$($script:lastGitOutput[0])"
+} else {
+  Write-HookLog "committed"
+}
+} finally {
+  if ($hasMutex) {
+    [void]$mutex.ReleaseMutex()
+  }
+  $mutex.Dispose()
+}
+` + "\n";
 const adapterLabels: Record<HookHubSupportedToolId, string> = {
   claude: "Claude Code",
   codex: "Codex",
@@ -198,6 +304,7 @@ export function writeProjectHooks(
   if (current.error) throw new Error(current.error);
   const backup = protectBeforeReplacement(project.rootPath, current.configPath, toolId, options);
   writeHooksSection(toolId, current.configPath, hooks);
+  materializeHookCompanionFiles(toolId, project.rootPath, hooks);
 
   if (input.name) {
     const suite = createHookHubSuite(database, suiteInputWithPayload({ ...input, name: input.name }, toolId, hooks));
@@ -296,6 +403,7 @@ export function applyHookHubSuiteToProject(
   const configPath = currentState.configPath ?? hookConfigPath(project.rootPath, toolId);
   const backup = protectBeforeReplacement(project.rootPath, configPath, toolId, options);
   writeHooksSection(toolId, configPath, payload);
+  materializeHookCompanionFiles(toolId, project.rootPath, payload);
   const binding = database.upsertProjectHookBinding({
     projectId: project.id,
     targetRootPath: project.rootPath,
@@ -578,7 +686,13 @@ function projectHookToolState(project: Project, toolId: HookHubSupportedToolId, 
       } else if (suiteFingerprint !== binding.appliedFingerprint) {
         status = "outdated";
       } else {
-        status = "current";
+        const missingCompanionFiles = missingHookCompanionFiles(toolId, project.rootPath, payloadResolution.payload);
+        if (missingCompanionFiles.length > 0) {
+          status = "outdated";
+          reason = `缺少 HookHub 配套文件：${missingCompanionFiles.map((filePath) => path.relative(project.rootPath, filePath)).join("；")}`;
+        } else {
+          status = "current";
+        }
       }
     }
   } else if (read.hasHooks) {
@@ -924,6 +1038,34 @@ function writeHooksSection(toolId: HookHubSupportedToolId, configPath: string, h
         : {};
   base.hooks = hooks;
   fs.writeFileSync(configPath, `${stableJson(base, 2)}\n`, "utf8");
+}
+
+function materializeHookCompanionFiles(toolId: HookHubSupportedToolId, projectRoot: string, hooks: unknown): void {
+  for (const filePath of missingHookCompanionFiles(toolId, projectRoot, hooks)) {
+    if (filePath === codexAutoCommitScriptPath(projectRoot)) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, codexAutoCommitScript, "utf8");
+    }
+  }
+}
+
+function missingHookCompanionFiles(toolId: HookHubSupportedToolId, projectRoot: string, hooks: unknown): string[] {
+  if (toolId !== "codex" || !referencesCodexAutoCommitScript(hooks)) return [];
+  const scriptPath = codexAutoCommitScriptPath(projectRoot);
+  return fs.existsSync(scriptPath) ? [] : [scriptPath];
+}
+
+function codexAutoCommitScriptPath(projectRoot: string): string {
+  return path.join(projectRoot, codexAutoCommitScriptRelativePath);
+}
+
+function referencesCodexAutoCommitScript(value: unknown): boolean {
+  if (typeof value === "string") {
+    return value.replace(/\\/g, "/").toLowerCase().includes(codexAutoCommitScriptReference);
+  }
+  if (Array.isArray(value)) return value.some((item) => referencesCodexAutoCommitScript(item));
+  if (isRecord(value)) return Object.values(value).some((item) => referencesCodexAutoCommitScript(item));
+  return false;
 }
 
 function ensureProjectToolEnabled(database: AppDatabase, project: Project, toolId: HookHubSupportedToolId, config?: AppConfig): void {
