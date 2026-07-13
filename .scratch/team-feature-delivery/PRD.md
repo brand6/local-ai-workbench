@@ -70,20 +70,9 @@ Last-Updated: 2026-07-13
 
 ### 信息架构
 
-Team 模式首版包含两个一级入口：
+**已批准：** Team 模式首版包含两个一级入口（`Team项目`、`RoleHub`），TeamProject 使用全页工作台。
 
-- Team项目：查看、新建、进入、归档 TeamProject。
-- RoleHub：管理可复用 RoleProfile（自包含配置，不引用 AI 模式的 Hub）。
-
-TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-panel。详情视图：
-
-- 工作台：成员、当前长期会话、当前任务和 Attention。
-- Feature：功能列表、阶段、依赖和进度。
-- TaskBoard：中央任务池和 Task Graph。
-- 产物与决策：Artifact Revision、Review Finding、Decision Request。
-- 缺陷与验收：Test Campaign、Defect、回归和 Acceptance Gate。
-
-详细的 UI 提案见 [UIUX.md](./UIUX.md)。UI/UX 隔离约束提案见 [UI-Isolation-Constraints.md](./UI-Isolation-Constraints.md)（状态：proposed，未批准草案，非权威输入）。
+**待决策（D-09）：** Team 工作台的精确导航和标签（工作台、Feature、TaskBoard、产物与决策、缺陷与验收等）。当前建议见 [UIUX.md](./UIUX.md)（proposed）。UI/UX 隔离约束提案见 [UI-Isolation-Constraints.md](./UI-Isolation-Constraints.md)（proposed，未批准草案）。
 
 ### Team 创建流程（已更新）
 
@@ -240,22 +229,9 @@ MVP 固定六角色。RoleType 在 schema 中为可扩展 enum，不在 UI 中�
 
 ### RoleHub 与 RoleProfile
 
-**待决策（D-01 重定义）：RoleProfile prompt 真源与复用层次。** 当前方向为自包含，不引用 AI 模式的 AgentHub、CliHub 或模型配置。具体 prompt 分层方案（base + specialization）待 D-01 确认。
+**待决策（D-01 重定义）：RoleProfile prompt 真源与复用层次。** 讨论收敛方向为自包含（不引用 AI 模式的 AgentHub、CliHub 或模型配置），但具体 prompt 分层方案（base + specialization）、字段定义和存储方式待 D-01 确认。
 
-RoleProfile 在 Team world 内管理，预期包含以下字段：
-
-| 字段 | 说明 |
-|---|---|
-| `name` | RoleProfile 显示名称 |
-| `roleType` | canonical RoleType（六选一） |
-| `prompt` | 专业角色提示词（真源方案待 D-01 确认） |
-| `defaultCliTool` | 默认 CLI/Tool 标识 |
-| `defaultModel` | 默认模型 |
-| `sessionPolicy` | 会话轮换策略 |
-| `description` | 角色说明 |
-| `capabilities` | 可见能力摘要（由 RoleType 派生，只读） |
-
-Team runtime 协作协议（Leader/Member 行为规则）由 Team runtime 统一注入，不在 RoleProfile 中编辑。
+RoleProfile 预期在 Team world 内管理，包含角色名称、RoleType、提示词、默认 CLI/Tool、默认模型、session policy、描述和能力摘要。Team runtime 协作协议（Leader/Member 行为规则）由 Team runtime 统一注入，不在 RoleProfile 中编辑。
 
 RoleHub 是 Team 模式的一级导航入口。
 
