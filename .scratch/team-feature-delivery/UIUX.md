@@ -1,17 +1,7 @@
 ---
-Status: proposed (需同步更新)
-Related: ./PRD.md, ./UI-Isolation-Constraints.md
+Status: proposed
+Related: ./PRD.md
 Last-Updated: 2026-07-13
-
-> **同步状态：** PRD.md 已更新为 accepted，以下 UIUX.md 条目因"完全独立"决策已废弃或需重写：
-> - §2.1 D-10 关联对象直达路径（L35-40）：**已废弃**（无跨入口跳转）
-> - UX-08（L295）：**已废弃**（无跨入口跳转）
-> - §9 验收标准第 3 条（L269）：**已废弃**（无跨入口跳转）
-> - §2.3 上下文头"绑定的 Project Group"（L65）：**已废弃**（Team 独立后不再绑定）
-> - §3.1 Team 卡片"Project Group 路径"（L71）：**已废弃**
-> - §3.2 创建向导步骤 1"绑定项目"（L79）：**已废弃**（改为指定工作目录）
-> - §3.3 RoleHub 以 D-01 B 方案为前提（L82-92）：**已废弃**（改为 RoleProfile 自包含）
-> 权威合同以 PRD.md 为准。本文档在同步更新前仅作建议参考。
 ---
 
 # Team 项目管理 UI/UX 方案

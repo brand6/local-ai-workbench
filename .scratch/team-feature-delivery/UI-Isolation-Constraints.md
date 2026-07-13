@@ -1,8 +1,6 @@
-Status: proposed (非权威输入)
+Status: proposed
 Related: ./PRD.md, ./UIUX.md
 Last-Updated: 2026-07-13 (v2: 第二轮讨论后更新 ISO-02-C04/C05, ISO-04-C01/C02/P01/P02, ISO-07-C05, 附录 A)
-
-> **注意：** 本文档为 UI/UX 角色在讨论阶段提出的隔离约束提案，状态为 `proposed`。它不是权威输入合同，不替代 PRD.md 中的已接受决策。PRD.md 中的已接受决策（AD-01 至 AD-10）是权威基线。本文档中的内容仅在 PRD 明确引用或后续 accepted decision 确认后才成为合同。实现前必须与 PRD 交叉核对。
 
 # Team 项目管理 UI/UX 隔离约束
 
