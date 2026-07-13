@@ -51,6 +51,8 @@ TeamProject 是应用拥有的长期协作容器，不是新的文件系统 Proj
 
 ### Team 模式的信息架构
 
+详细的 proposed 界面与交互方案见 [UIUX.md](./UIUX.md)。该文档用于确认 D-09 至 D-11，未确认内容不自动成为实现合同。
+
 Team 模式首版包含两个一级入口：
 
 - Team项目：查看、新建、进入、归档 TeamProject。

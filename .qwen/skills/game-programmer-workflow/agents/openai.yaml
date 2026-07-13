@@ -1,0 +1,4 @@
+interface:
+  display_name: "游戏程序员工作流"
+  short_description: "面向游戏开发的条件式 TDD、最小实现、分层验证与证据交付流程"
+  default_prompt: "使用 $game-programmer-workflow 判断是否适用 TDD，并按 Red-Green-Refactor 完成这个开发任务。"
