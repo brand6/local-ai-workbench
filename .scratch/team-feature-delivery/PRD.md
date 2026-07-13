@@ -1,64 +1,79 @@
-Status: needs-info
+Status: accepted
+Last-Updated: 2026-07-13
 
 # PRD: Team 项目管理与 Feature Delivery
 
-最后更新：2026-07-13
-
 ## 当前成熟度
 
-本轮已经确认产品方向、初始角色目录、Leader 指派制、成员长期逻辑会话，以及从需求到评审、实现、QA、Debug 和验收的主流程。
+经过两轮跨角色讨论（TEAM-DSN-001~004 研读、TEAM-DISC-001~008 讨论、TEAM-DEC-001~003 决策），以下事项已确认：
 
-本文档暂时保持 needs-info，而不是 ready-for-agent。原因不是方案不可行，而是 RoleHub 真源、TeamProject 数量关系、角色实例模型、配置版本、首个受控 Tool runtime、写并发策略和角色权限矩阵仍会改变核心数据结构或运行时边界。在这些问题确认前，不拆 implementation issue，也不直接进入完整实现。
+- **已接受**：Team 与 AI 项目管理的数据/入口完全独立；World Selector 双入口；Team 自有 workingDirectory；Team 级 write lease；无跨入口跳转；同一物理目录可重叠但展示内容不同；Team session ownership 标记；AI Session Index 不污染；目录级跨域写互斥；archive-first；RoleProfile 自包含（prompt 分层）
+- **仍待确认**：RoleProfile prompt 分层具体方案（D-01 重定义）、首个 Tool runtime candidate（D-06）、RoleProfile 版本升级策略（D-05）、六角色权限矩阵（D-08）、feature flag 策略、Runtime Spike 判定
+- **已废弃**：TeamProject 引用 Project Group（D-02）、跨入口跳转（D-10）、模式切换器下拉菜单（改为 World Selector）
+
+本文档为 Team 功能开发的权威合同。仍待确认项标记清晰，不伪造接受状态。
 
 ## Problem Statement
 
 当前应用能够按 Project、Project Group 和 Tool 管理本机会话索引、启动或 Resume Session，并通过 SkillHub、AgentHub、McpHub、HookHub、PluginHub、CliHub 等 Hub 管理可复用资源及项目侧启用状态，但还不能模拟一支现实开发团队围绕多个 Feature 长期协作。
 
-单纯增加多个聊天窗口、让成员自由认领任务，或者为每次任务临时创建一个全新会话，都不能形成真实的开发闭环。一个 PVP Feature 通常会经历需求讨论、策划案迭代、跨角色评审、用户决策、UI 设计拍板、资产制作、程序开发、QA 测试、缺陷修复、回归测试和多角色验收。每个阶段都有明确责任人、输入产物、依赖和完成门禁；聊天中的“完成了”不能代替正式任务、版本、缺陷和验收记录。
+单纯增加多个聊天窗口、让成员自由认领任务，或者为每次任务临时创建一个全新会话，都不能形成真实的开发闭环。一个 PVP Feature 通常会经历需求讨论、策划案迭代、跨角色评审、用户决策、UI 设计拍板、资产制作、程序开发、QA 测试、缺陷修复、回归测试和多角色验收。每个阶段都有明确责任人、输入产物、依赖和完成门禁；聊天中的"完成了"不能代替正式任务、版本、缺陷和验收记录。
 
-用户需要的是一个与现有 AI 项目/会话管理并列、但仍复用同一份 Project、Project Group、Tool、Hub 和本地目录真源的 Team 项目管理工作模式。
+用户需要的是一个与现有 AI 项目管理**数据/入口完全独立**、但仍可共享 Tool/Hub 基础设施的 Team 项目管理工作模式。
 
 ## Product Direction
 
-### 同一应用中的两个工作模式
+### 核心决策：完全独立
 
-应用采用两个显式工作模式，不拆成两个安装包或两个互不相干的系统：
+**已接受：Team 新功能与原有 Project Group 完全独立，入口不同。**
 
-- AI项目管理：保留当前 Project、Project Group、Tool、Session Index、普通 New/Resume Session，以及现有各 Hub 的能力。
-- Team项目管理：管理 TeamProject、RoleHub、Team 组建、长期成员会话、Feature、TaskBoard、产物、决策、评审、Defect 和验收。
+- TeamProject 是独立的顶层实体，不引用任何 Project 或 Project Group。
+- Team 拥有自己的工作目录（workingDirectory），由应用管理。
+- Team 数据存储在独立的 SQLite 表中，不重定义现有 Project、sessions 或 Hub Binding 表。
+- AI 项目管理和 Team 项目管理通过 World Selector 进入，各自维护独立的页面栈、状态和反馈通道。
 
-左上角的 AI项目管理 品牌区域改为显式工作模式选择器，而不是点击后无提示地来回切换：
+对原 PRD 的影响：
+- 原 PRD 中所有"TeamProject 必须引用 Project Group"的假设已废弃。
+- 原 D-02（TeamProject 与 Project Group 数量关系）已废弃。
+- 原 D-10（两种模式的关联跳转）已废弃，改为无跨入口跳转（见 ISO-03-C01）。
+- 原架构约束"单一目录真源"已移除，改为"Team 自有 workingDirectory"。
 
-~~~text
-AI项目管理 ▼
-├─ AI项目管理
-└─ Team项目管理
-~~~
+### 同一物理目录可重叠
 
-切换到 Team 模式后，标题显示 Team项目管理。两个模式分别保留自己的导航位置和选中状态，避免用户返回时丢失正在查看的 Project、TeamProject、Feature 或成员会话。
+**已接受：AI 项目与 Team 可指向同一物理目录，但数据模型、入口、展示内容不同。**
 
-### TeamProject 与 Project Group 的边界
+- 用户可以在 AI 模式下登记一个 Project（目录 X），同时在 Team 模式下创建一个 Team（workingDirectory = X）。
+- 两者在数据层面完全独立：AI 模式展示该目录的 Session Index、Hub 绑定和项目级操作；Team 模式展示 Task、Feature、MemberSession 和协作状态。
+- 目录级跨域写互斥：当 Team 有 active write Attempt 时，AI 模式对该目录的写回操作必须等待或拒绝；反之亦然。
+- Team session 必须标记 ownership（session.source = 'team'），AI Session Index 必须过滤掉 Team-owned session。
 
-TeamProject 是应用拥有的长期协作容器，不是新的文件系统 Project，也不是新的 Subproject Group。
+### 应用入口：World Selector
 
-- 每个 TeamProject 必须引用一个已登记的 Project Group identity，即 projectId + targetRootPath。
-- targetRootPath 必须对应 Root Group 或 Subproject Group。
-- TeamProject 不复制目录、Tool availability、Hub Binding 或 Session Index 真源。
-- 如果目标目录尚未登记，创建流程应先调用既有 Project 登记能力，而不是在 Team 模块创建第二套目录记录。
-- TeamProject 持有 Team roster、MemberSlot 和长期 MemberSession。
-- 一个 TeamProject 可以承载多个 Feature；每个 Feature 是一个具体交付目标，例如 PVP。
-- 同一个 Project Group 是否允许多个活跃 TeamProject，仍见 Open Decisions。
+**已接受：World Selector 替代原 PRD 的模式选择器下拉菜单。**
 
-### Team 模式的信息架构
+不正用原 PRD 中"品牌位改为下拉菜单"的方案。改为：
 
-详细的 proposed 界面与交互方案见 [UIUX.md](./UIUX.md)。该文档用于确认 D-09 至 D-11，未确认内容不自动成为实现合同。
+- 应用启动（或用户主动返回）时显示 World Selector Landing Page。
+- 两个等权重入口卡片：`AI项目管理` 和 `Team项目管理`，各带一句用途说明。
+- 键盘可操作：Tab 在卡片间移动，Enter 进入。
+- 启动行为：记住上次 world 和页面，启动直接恢复到上次位置；提供显式"切换 world"入口回到 World Selector。
+
+### 无跨入口跳转
+
+**已接受：禁止在 AI world 中出现导航到 Team world 的链接，反之亦然（见 UI-Isolation-Constraints.md ISO-03-C01）。**
+
+- AI 项目详情中不存在"打开关联 Team 项目"链接或按钮。
+- TeamProject 上下文头中不存在"查看本地项目与普通会话"链接或按钮。
+- World Selector 是唯一的跨 world 导航节点。
+
+### 信息架构
 
 Team 模式首版包含两个一级入口：
 
 - Team项目：查看、新建、进入、归档 TeamProject。
-- RoleHub：管理可复用 RoleProfile，并在同一界面配置角色专业提示词、默认 CLI/Tool 和默认模型。
+- RoleHub：管理可复用 RoleProfile，自包含配置（不引用 AI 模式的 Hub）。
 
-TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-panel。当前建议的详情视图是：
+TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-panel。详情视图：
 
 - 工作台：成员、当前长期会话、当前任务和 Attention。
 - Feature：功能列表、阶段、依赖和进度。
@@ -66,23 +81,57 @@ TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-
 - 产物与决策：Artifact Revision、Review Finding、Decision Request。
 - 缺陷与验收：Test Campaign、Defect、回归和 Acceptance Gate。
 
-这些精确标签和合并方式是 proposed；独立 Team 模式、RoleHub 一级入口和全页工作台是当前选定方向。
+详细的 UI 提案见 [UIUX.md](./UIUX.md)，隔离约束见 [UI-Isolation-Constraints.md](./UI-Isolation-Constraints.md)（状态：proposed，非权威合同，仅作建议参考）。
 
-### Team 创建流程
+### Team 创建流程（已更新）
 
-~~~text
-切换到 Team项目管理
+```text
+进入 Team项目管理（via World Selector）
 → 新建 TeamProject
-→ 选择现有 Project Group
-→ 从 RoleHub 选择 RoleProfile
+→ 输入 Team 名称
+→ 指定工作目录（必填，默认 suggest 应用数据目录子目录）
+→ 从 RoleHub 选择 RoleProfile（必须恰好一个 Leader）
 → 校验每个角色的 CLI/Tool、模型和本机可用性
 → 创建 Team roster、MemberSlot 和初始 MemberSession
 → 进入 TeamProject 工作台
-~~~
+```
 
-Team 组建后，用户主要向 Leader 提出 Feature 目标。Leader 负责创建 Feature、拆解任务、设置依赖、指定具体成员并推进门禁。
+### TeamProject 工作目录
 
-初始 Team 由用户显式选择 RoleProfile。TeamProject 在 setup/draft 阶段只强制恰好一个 Leader，可以暂时保存不完整 roster；任何 game_feature_delivery_v1 Feature 离开 planning 前，必须再次校验系统策划、程序员和 QA，并按 Feature scope 校验数值策划与 UI/UX。若缺少任何必需角色，系统不能静默跳过专业评审或让其他角色代替；Feature 必须保持 planning/blocked，并通过 Attention 请求用户补充成员或明确缩小 Feature 范围。是否默认组建全部六个角色、是否允许缺员状态下补员，以及补员后如何创建初始 Session，见 D-03。
+**已接受：Team 自有 workingDirectory，由应用管理。**
+
+- 默认路径：`<app-data>/teams/<team-id>/workspace/`
+- 支持用户自定义路径（创建时可选）
+- 该目录不进入 AI 项目扫描范围（见 Team-session 隔离）
+- 删除 Team 时工作目录处置需用户确认（保留/删除/备份），默认备份
+- 工作目录与 AI Project 重叠时：Team 的写操作通过 Team 级 lease 互斥
+
+### Team 级 write lease
+
+**已接受：写锁锚点为 TeamProject 级别。替代原 D-07 的 Project Group 级锁。**
+
+- 每个 active TeamProject 最多一个 write Attempt。
+- 评审（只读）可并行。
+- 当 Team workingDirectory 与 AI Project 目录重叠时，Team 写锁和 AI 模式写锁互斥（目录级）。
+- 实现细节见程序员 TEAM-DEC-001 技术合同。
+
+### Team-session 隔离
+
+**已接受：Team session 标记 ownership，AI Session Index 不污染。**
+
+- Session 表新增 `source` 字段（enum: `'ai-project'` | `'team'`），默认 `'ai-project'`。
+- TeamRuntimeAdapter 创建 session 时写入 `source = 'team'`。
+- `addSessionProjectsForTools()` 跳过 `source = 'team'` 的 session cwd。
+- AI Session Index API 默认过滤 `source = 'team'` 的 session。
+- Team 模式有自己的 Session Index（仅显示 `source = 'team'`）。
+
+### archive-first
+
+**已接受：删除 TeamProject 前必须先归档。**
+
+- 归档的 TeamProject 保留所有数据（Feature、Task、Artifact、MemberSession 历史），但不可 Dispatch 新 Task。
+- 删除 TeamProject 需要 Preview/Impact 确认，展示将丢失的数据。
+- 删除 TeamProject 不自动删除工作目录或 AI Project。
 
 ## Role Model
 
@@ -99,31 +148,39 @@ Team 组建后，用户主要向 Leader 提出 Feature 目标。Leader 负责创
 | 程序员 | 负责客户端、服务器、编辑器或工具链实现和 Debug；任务用 client、server、full-stack 等 scope 表达，不拆固定客户端/服务器角色 | 交付型 Feature 必需 |
 | QA | 早期静态评审、测试策略、测试执行、Defect 报告、回归、关闭或重开 Defect、发布质量判断 | 每个交付型 Feature 必需 |
 
-本轮明确不增加独立的“美术资产”角色。UI/UX 在设计经用户拍板后继续负责资产产出、版本关联、完整性检查和设计一致性验收。
+本轮明确不增加独立的"美术资产"角色。UI/UX 在设计经用户拍板后继续负责资产产出、版本关联、完整性检查和设计一致性验收。
 
 数值策划也不与系统策划合并。即使某个 Feature 不需要数值任务，RoleType 和专业边界仍然存在，只是 Leader 不创建对应任务，也不启用数值验收门禁。
 
-### RoleHub
+MVP 固定六角色。RoleType 在 schema 中为可扩展 enum，不在 UI 中锁死为"永远六种"。未来扩展 RoleType 时必须同时定义新角色的 workflow capability（Gate 参与、Task 类型、权限矩阵位置）。
 
-用户在 RoleHub 中应能完成以下配置：
+### RoleHub 与 RoleProfile
 
-- 角色名称与 canonical RoleType。
-- 专业提示词。
-- 默认 CLI/Tool。
-- 默认模型。
-- 角色说明、默认 Session policy 和可见能力摘要。
+**已接受：RoleProfile 自包含，不引用 AI 模式的 AgentHub、CliHub 或模型配置。**
 
-RoleHub 是 Team 的组装入口，不把 RoleProfile 自动 Apply 到项目目录。TaskBoard MCP 也是 Team runtime 的临时依赖，不应伪装为项目侧 McpHub Binding。
+RoleProfile 在 Team world 内完全自包含，包含以下字段：
 
-RoleHub、AgentHub、CliHub 的底层真源边界尚未定案。当前推荐：
+| 字段 | 说明 | 存储位置 |
+|---|---|---|
+| `name` | RoleProfile 显示名称 | Team SQLite |
+| `roleType` | canonical RoleType（六选一） | Team SQLite |
+| `prompt.base` | RoleType 通用角色提示词（系统提供，不可编辑） | Team SQLite（由 RoleType 推导） |
+| `prompt.specialization` | 用户自定义专业扩展（可编辑） | Team SQLite |
+| `defaultCliTool` | 默认 CLI/Tool 标识（toolId + command path） | Team SQLite |
+| `defaultModel` | 默认模型（provider + modelId） | Team SQLite |
+| `sessionPolicy` | 会话轮换策略 | Team SQLite |
+| `description` | 角色说明 | Team SQLite |
+| `capabilities` | 可见能力摘要（由 RoleType 派生，只读） | 计算字段 |
 
-- AgentHub Center Library 中的 Truth File 继续作为专业提示词的唯一内容真源；AgentHubAgent.projection.body 只是由 Truth File 解析出的通用视图。
-- CliHub/Tool adapter 继续拥有 CLI 命令、本机 availability 和 Tool 差异。
-- RoleProfile 保存 canonical RoleType、团队职责/权限、agentHubAgentId、默认 toolId、默认 modelId 和 Session policy。
-- RoleHub 页面可以内嵌创建或编辑关联的 AgentHub 提示词，但保存必须通过 AgentHub service 写回对应 Truth File，再重新解析 Projection，不维护第二份可编辑副本。
-- 删除或更新被 RoleProfile 引用的 AgentHub 资源时，AgentHub 的 Preview/Impact 必须展示受影响的 RoleProfile、TeamProject 和有效配置版本。
+Team runtime 协作协议（Leader/Member 行为规则）由 Team runtime 统一注入，不在 RoleProfile 中编辑。
 
-这能满足“在 RoleHub 一处配置 CLI、提示词、模型”的用户体验，同时避免 RoleHub、AgentHub、CliHub 各自保存一份互相漂移的数据。该建议必须在 Open Decision D-01 中确认后才能成为实现合同。
+**仍待确认（D-01 重定义）：RoleProfile prompt 真源与复用层次**
+- A. 完全自包含，全文编辑（每个 RoleProfile 独立维护全文 prompt）
+- B. 分层：RoleType base + RoleProfile specialization（系统策划推荐，UI/UX 赞同）
+- C. 基于模板，支持参数化
+- 当前推荐：选项 B。base 由系统根据 RoleType 维护，specialization 由用户自定义。
+
+RoleHub 是 Team 模式的一级导航入口。
 
 ### 模型如何扮演不同角色
 
@@ -140,7 +197,7 @@ Prompt 负责让模型理解角色，但不能单独承担权限和流程正确�
 
 ### Leader 指派制
 
-中央 TaskBoard 是唯一任务真源。成员自己的 taskBoard 只是按 assignee 过滤的“我的任务”视图，不是独立数据库。
+中央 TaskBoard 是唯一任务真源。成员自己的 taskBoard 只是按 assignee 过滤的"我的任务"视图，不是独立数据库。
 
 - 只有 Leader 能创建可执行任务、设置或修改 assignee、改派、取消和建立依赖。
 - 普通成员不能自行认领公共任务，也不能修改任务归属。
@@ -156,7 +213,7 @@ Prompt 负责让模型理解角色，但不能单独承担权限和流程正确�
 - 所有前置 Task 或 Gate 已完成并接受。
 - 分配成员满足 required RoleType/capability。
 - 分配成员当前可接收任务。
-- 没有 Feature 级 blocker 或写入锁冲突。
+- 没有 Feature 级 blocker 或写入锁冲突（Team 级 lease）。
 
 ### 长期逻辑会话
 
@@ -167,7 +224,7 @@ MemberSlot 和 MemberSession 属于 TeamProject，不属于单个 Task，也不�
 - 跨到无关 Feature、上下文明显污染或用户/Leader 明确要求 fresh context 时，创建新的 generation。
 - Session Rotation 保留旧 Session 的只读引用和任务关联，不破坏性清空或重写 Tool-native 历史。
 - Task、Artifact、Decision、Defect 和 Acceptance 等权威状态存放在应用 SQLite，不依赖模型上下文记忆。
-- Session Index 继续是 Tool 原生历史的只读索引；Team 模块只保存 Resume 和追溯所需的链接。
+- Team session 标记 `source = 'team'`，AI Session Index 不显示 Team-owned session。
 
 成员 OS 进程不必因为一次任务完成而退出，也不必被强制永久常驻。真正的合同是逻辑会话连续、可恢复，并且应用拥有可控的投递通道：
 
@@ -190,7 +247,7 @@ TaskBoard MCP 用于成员会话与中央工作流之间的结构化交互：
 
 首版运行时主链路如下：
 
-~~~mermaid
+```mermaid
 sequenceDiagram
     participant U as 用户
     participant L as Leader Session
@@ -209,7 +266,7 @@ sequenceDiagram
     M->>W: 通过 TaskBoard MCP 读取和提交
     W->>S: 原子更新 Task / Artifact / Defect
     W-->>U: 会话事件、TaskBoard、Attention
-~~~
+```
 
 ## Feature Delivery Workflow
 
@@ -217,8 +274,8 @@ sequenceDiagram
 
 ### PVP 参考流程
 
-1. 用户在 Leader 会话提出“完成一个 PVP 功能”。
-2. Leader 在当前 TeamProject 中创建 Feature，并创建首个“需求讨论和定稿”任务，指派给系统策划。
+1. 用户在 Leader 会话提出"完成一个 PVP 功能"。
+2. Leader 在当前 TeamProject 中创建 Feature，并创建首个"需求讨论和定稿"任务，指派给系统策划。
 3. 网页 Smart Follow 到系统策划的长期会话；用户与系统策划共同形成 Specification Revision v1，其中包含必要的界面方向。
 4. Leader 创建并行评审任务，分别指派给数值策划、UI/UX、程序员和 QA。没有数值范围时不创建数值任务。
 5. 系统策划整合 Review Finding；需要取舍的内容形成结构化 Decision Request 交给用户决定；完成后发布新的 Revision 和 Baseline。
@@ -236,7 +293,7 @@ sequenceDiagram
 
 Specification、UI Design、Asset Bundle、数值配置、Build、Test Report、Patch、Commit 等都使用 Artifact Revision：
 
-- 下游任务绑定精确 Revision，不依赖可变的“最新版本”。
+- 下游任务绑定精确 Revision，不依赖可变的"最新版本"。
 - 产物 owner 负责整合评审并发布新 Revision；评审者提交 Finding，不并发改写同一真源。
 - 新 Revision 使下游输入失效时，系统标记 consumer stale，并要求 impact resolution。
 - Submitted 与 Accepted 是不同状态。
@@ -244,12 +301,12 @@ Specification、UI Design、Asset Bundle、数值配置、Build、Test Report、
 
 ## User-visible Requirements
 
-1. 用户可以在 AI项目管理 与 Team项目管理 间显式切换，并保留两个模式各自的当前位置。
-2. 用户可以用既有 Project Group 创建 TeamProject，而不会得到重复的 Project 或目录记录。
-3. 用户可以在 RoleHub 一处看到并配置角色的提示词、默认 CLI/Tool 和模型。
+1. 用户通过 World Selector 进入 AI项目管理 或 Team项目管理，两个 world 各自维护独立的页面栈和状态。
+2. 用户创建 TeamProject 时指定工作目录，不需要预先登记 AI Project。
+3. 用户可以在 RoleHub 一处看到并配置角色 prompt（base + specialization）、默认 CLI/Tool 和模型。
 4. Team 保存为 draft 前必须校验恰好一个 Leader，以及所选 Tool/模型的支持和本机 availability；Feature 离开 planning 前必须校验该 workflow 和 Feature scope 所需的全部角色。
 5. Team 创建后，每个成员拥有可识别、可继续、可轮换的长期逻辑会话。
-6. 用户向 Leader提出 Feature 后，Leader 创建 Task Graph 并为每个可执行 Task 标记具体 assignee。
+6. 用户向 Leader 提出 Feature 后，Leader 创建 Task Graph 并为每个可执行 Task 标记具体 assignee。
 7. 普通成员不能 claim、assign 或 reassign 任务。
 8. 前置 Task 或 Gate 未接受时，后置任务不能 Dispatch。
 9. 首个需要用户参与的交互 Task 可以自动切换到对应成员；后台任务不能反复抢占焦点。
@@ -261,13 +318,15 @@ Specification、UI Design、Asset Bundle、数值配置、Build、Test Report、
 15. Feature 完成必须由后端门禁确定，Leader Prompt 不能绕过必需验收。
 16. 应用重启后，TeamProject、Feature、Task、MemberSession 链接和等待中的 Attention 可以恢复，或显式进入 interrupted，不能假装仍在运行。
 17. Team execution 不得静默 Apply Hub 资源、重写 Tool-native Session 历史或绕过项目写回的 Preview、Impact、Backup、Conflict、Drift 和 Unmanaged File 边界。
+18. AI Session Index 不显示 Team-owned session；Team Session Index 不显示 AI session。
+19. AI world 中不存在导航到 Team world 内部页面的链接或按钮，反之亦然。
 
 ## Domain Model
 
-~~~mermaid
+```mermaid
 flowchart TD
-    P["Project"] --> PG["Project Group"]
-    PG --> TP["TeamProject"]
+    TP["TeamProject"] --> WD["workingDirectory"]
+    WD --> WD2["(可选的 AI Project 目录重叠)"]
     RP["RoleProfile"] --> MS["MemberSlot"]
     TP --> MS
     MS --> SES["MemberSession generations"]
@@ -280,15 +339,15 @@ flowchart TD
     F --> DF["Defect / Test Campaign"]
     F --> AG["Acceptance Gate"]
     MS --> A
-~~~
+```
 
 核心实体：
 
-- TeamProject：名称、Project Group identity 引用、状态、roster、创建/归档信息。
+- TeamProject：名称、workingDirectory、状态、roster、创建/归档信息。**不引用 Project 或 Project Group。**
 - RoleType：六个 canonical 角色及稳定的 workflow capability。
-- RoleProfile：RoleHub 中的可复用配置；具体真源结构待 D-01 决定。
+- RoleProfile：RoleHub 中的自包含配置（prompt 分层：base + specialization）。
 - MemberSlot：TeamProject 中一个具体成员实例，绑定 RoleProfile 和 effective runtime config。
-- MemberSession：MemberSlot 的逻辑会话 generation、nativeSessionId、runtime state 和恢复信息。
+- MemberSession：MemberSlot 的逻辑会话 generation、nativeSessionId、source='team'、runtime state 和恢复信息。
 - Feature：一个交付目标及其阶段、完成规则、活动历史。
 - Task / TaskAttempt：计划与每次具体执行，记录 assignee、输入版本、Session、结果和 retry lineage。
 - ArtifactRevision、ReviewFinding、DecisionRequest、TestCampaign、Defect、AcceptanceGate：结构化交付与门禁记录。
@@ -298,40 +357,43 @@ flowchart TD
 ### 架构驱动与硬约束
 
 - 本地优先：首版运行在本机 Windows、Node/TypeScript、SQLite 和本地 CLI/Tool 环境中，不依赖远程 SaaS。
-- 单一目录真源：TeamProject 必须引用现有 Project Group，不能复制 Project、targetRootPath 或 Tool availability。
+- **数据独立**：Team 数据存储在独立的 SQLite 表中，不重定义现有 Project、sessions 或 Hub Binding 表。TeamProject 不引用任何 Project 或 Project Group。
 - 所有权隔离：应用拥有 Team workflow 数据，但不拥有或改写 Tool-native Session 历史。
 - 会话连续：成员身份和逻辑 Session 跨相关任务持续，进程退出或应用重启后仍需可恢复或显式 interrupted。
 - 确定性治理：Leader 指派、依赖、角色权限和验收 Gate 必须由后端强制，而不是依赖 Prompt 自觉。
 - 渐进式 Tool 支持：首版只验证一个受控 TeamRuntimeAdapter，不能把现有 launch/resume terminal 能力等同于 Team runtime 能力。
-- 写入安全：在并行写策略明确前，不允许多个成员无保护地写同一 checkout。
+- 写入安全：Team 级 single-writer lease。当 Team workingDirectory 与 AI Project 目录重叠时，写锁互斥。
+- Team-session 隔离：Team session 标记 source='team'，AI Session Index 和自动项目注册路径排除 Team session。
+- 跨入口零耦合：AI world 和 Team world 之间无跨入口深链（见 ISO-03-C01）。
 
 ### 方案比较
 
 | 方案 | 说明 | 结论 |
 | --- | --- | --- |
-| Project Group 内增加 Team 按钮 | 对现有 UI 改动最小，但 TeamProject、RoleHub、多个 Feature、长期会话和验收会被压回单个项目详情操作区 | 不作为主入口 |
-| 同一应用增加 Team项目管理 工作模式 | 共享现有 Project/Tool/Hub 真源，同时让 Team 拥有完整信息架构和全页工作台 | 当前选定方向 |
-| 独立第二个应用或第二套后端 | 边界最硬，但会复制 Project、Tool、Hub、Session Index、SQLite 和本地扫描逻辑 | 首版不采用 |
+| Project Group 内增加 Team 按钮 | 已被用户否决——完全独立 | 不采用 |
+| 同一应用增加 Team项目管理（共享 Project 真源） | 已被用户否决——完全独立 | 不采用 |
+| 同一应用增加 Team项目管理（完全独立） | 独立数据、独立入口、独立工作目录，共享 Tool/Hub 基础设施 | **当前选定方向** |
+| 独立第二个应用或第二套后端 | 边界最硬，但会复制 Tool、Hub、SQLite 和本地扫描逻辑 | 首版不采用 |
 
-当前 proposed 的前端状态边界是将工作模式置于既有 AppView 之上：
+### 前端状态边界
 
-~~~text
-WorkspaceMode
+```text
+World Selector
 ├─ ai-project
 │  └─ home / skillhub / agenthub / mcphub / hookhub / pluginhub / clihub
 └─ team-project
    └─ team-list / rolehub / team-workspace
-~~~
+```
 
-这样可以保留现有 AI项目管理 顶栏和 Hub 顺序，不把 RoleHub 强行塞进已有 Hub 顶栏，也能让两个模式分别保存导航历史。
+两个 world 各自维护独立的页面栈、selection、filter、draft、pin 和 expanded 状态。详细信息见 [UI-Isolation-Constraints.md](./UI-Isolation-Constraints.md) ISO-02。
 
 ### 持久化、迁移与回滚
 
 - Team 能力使用新增 SQLite 表和独立 API，不重定义现有 Project、sessions 或 Hub Binding 表。
-- TeamProject 只保存 Project Group identity 的稳定引用；目录移动、Project Group 失效或 Project 删除必须经过 impact 检查。
+- TeamProject 不保存 Project Group identity 引用（已废弃）。
 - 首版可放在 feature flag 后；关闭 Team 模式不应影响 AI项目管理。
 - 数据迁移应为 additive。若 runtime POC 失败，可以隐藏 Team 入口并保留/导出 app-owned Team 数据，不改写 Tool-native 会话。
-- 删除或归档 TeamProject 不自动删除 Project、Hub 资源、Tool-native Session、失败产物或工作区；清理需要单独 Preview。
+- 删除 TeamProject 前必须先归档。删除时需 Preview/Impact 确认，不自动删除工作目录或 AI Project。
 
 ## Quality and Testing Decisions
 
@@ -340,7 +402,8 @@ WorkspaceMode
 - 权限测试必须证明普通成员无法 claim、assign、reassign、更新他人任务或绕过 Gate。
 - 依赖测试覆盖串行、并行 fan-out、fan-in、条件分支、waiver、stale input、取消和改派。
 - Session 测试覆盖初始创建、同 Session 第二次任务、fresh-context rotation、旧 generation 保留、Crash、Resume 和应用重启。
-- UI 测试覆盖工作模式切换、导航状态保留、Team 创建、RoleHub、Smart Follow、草稿保护、pin、Attention 和全页工作台。
+- 跨 world 隔离测试：跨 world 弹窗禁令（NEG-CROSS-01~10）、AI Session Index 不显示 Team session、Team 不显示 AI session。
+- **Team-session 隔离测试**：创建 Team session 后，等待 6 秒（超过后台轮询间隔），确认 `projects` 表未新增记录。
 - QA 测试覆盖 Test Campaign 跨 Build 保留、Defect 创建、Leader Debug 分派、程序修复、原 QA 回归、关闭、重开和再次修复。
 - Ownership 回归必须证明 Team 不修改 Session Index 真源，不静默 Apply Hub，不把普通工作产物注册为 Hub Managed File，不绕过 Preview/Conflict。
 - PVP 端到端场景覆盖需求讨论、并行评审、用户决策、UI 拍板和资产、程序实现、QA Defect、Debug、回归、条件验收和完成。
@@ -351,65 +414,78 @@ WorkspaceMode
 | 场景 | 触发与环境 | 系统响应 | 可判定结果 |
 | --- | --- | --- | --- |
 | Q-01 应用重启恢复 | 本地 Windows；一个 Attempt 运行、一个 Task 已排队时重启应用 | reconciliation 读取 SQLite 与 Tool runtime，恢复 native Session 或标记 interrupted，再重新计算 dispatchable | 每个 Task 最多产生一个有效 Attempt；重启前后 nativeSessionId 关联不丢失；一个 reconciliation cycle 后不存在无 owner 的 running 状态 |
-| Q-02 并行评审与写入隔离 | 两个只读评审可执行，同时一个写 Task 等待同一 Project Group checkout | 评审并行；写 Task 服从 D-07 选定的 writer policy | 若采用 single-writer，则任一时刻该 Project Group 的 active write Attempt 数不超过 1；未满足依赖的 Task dispatch 次数为 0 |
+| Q-02 并行评审与写入隔离 | 两个只读评审可执行，同时一个写 Task 等待同一 TeamProject 工作目录 | 评审并行；写 Task 服从 Team 级 single-writer lease | 任一时刻该 TeamProject 的 active write Attempt 数不超过 1；未满足依赖的 Task dispatch 次数为 0 |
 | Q-03 RoleProfile 升级 | 活跃 Team 使用旧版本时发布新 RoleProfile | 按 D-05 的版本策略保持 effective config 或请求显式升级 | 在用户执行升级前，当前 MemberSession 的 prompt/tool/model 组合不静默改变；升级事件和新 generation 可追溯 |
-| Q-04 UI 设计变更 | 已有 UI Design、Asset Bundle 和实现输入后发布新 Design Revision | 计算 impact，并把受影响 consumer 标记 stale | 所有引用旧设计的未完成 Asset/Integration/Gate 都有明确 stale 或 unaffected 结果，不存在仍被误判 accepted 的旧输入 |
-| Q-05 Defect 权限闭环 | QA 对具体 Build 报告 Defect | Leader triage/创建 Debug，程序员提交修复，原 QA 回归 | QA 不获得 Debug assignee 修改权；程序员关闭 Defect 的请求被拒绝；回归 Task 的 assignee 与原 QA MemberSlot 一致 |
-| Q-06 工作模式切换 | 用户在有会话草稿、选中 Feature 和展开面板时切换模式再返回 | 分别保存 AI/Team 导航状态和未发送草稿 | 返回后 Project/TeamProject/Feature/MemberSession 选择与草稿逐项一致，后台任务未抢占焦点 |
+| Q-04 UI 设计变更 | 已有 UI Design、Asset Bundle 和实现输入后发布新 Design Revision | 计算 impact，并把受影响 consumer 标记 stale | 所有引用旧设计的未完成 Asset/Integration/Gate 都有明确 stale 或 unaffected 结果 |
+| Q-05 Defect 权限闭环 | QA 对具体 Build 报告 Defect | Leader triage/创建 Debug，程序员提交修复，原 QA 回归 | QA 不获得 Debug assignee 修改权；程序员关闭 Defect 的请求被拒绝 |
+| Q-06 Team-session 不污染 AI 项目 | 创建 Team session 且 cwd 在 app-data/teams/ 下 | 6 秒后 projects 表未新增记录；AI Session Index 不显示该 session | projects 表新增记录数为 0；AI Session Index 中该 session 不可见 |
+| Q-07 跨 world 弹窗禁令 | 用户在 AI world 操作，Team 产生需要用户决策的 Attention | Team Attention 进入 Team 内部队列，AI world 不弹出任何 dialog | AI world UI 中无任何 Team 相关弹窗、toast 或 badge |
+| Q-08 目录重叠写互斥 | Team 有 active write Attempt，用户尝试在 AI 模式对该目录做写回 | AI 写回被拒绝或排队，提示"目录被 Team 锁定" | 重叠目录下同一时刻只有一个 world 持有写锁 |
 
 ## Delivery Plan
 
-这里是成熟度与纵向交付顺序，不是可直接领取的 issue 列表。在 PRD 进入 ready-for-agent 后，仍需按每条可观察切片拆分本地 issue。
+这里是成熟度与纵向交付顺序，不是可直接领取的 issue 列表。
 
-1. 产品与领域决策：确认 D-01 至 D-05、D-07、D-08；为 D-06 选择首个 POC candidate，但不在实验证据前接受 runtime 架构。
-2. Runtime Spike：对首选 Tool 做有时间盒的受控 POC；通过判定阈值后接受 D-06，失败则记录证据并切换一个明确 fallback。
-3. 第一条端到端切片：用 fake runtime 贯通 RoleProfile 选择、TeamProject 创建、Project Group 引用、MemberSlot/初始 MemberSession、用户向 Leader 提 Feature、Leader 分派需求 Task、系统策划提交第一版 Artifact，以及工作台/TaskBoard/活动事件的可见结果。
+1. 产品与领域决策：确认 D-01（prompt 分层）、D-03、D-04、D-05、D-08；为 D-06 选择首个 POC candidate。
+2. Runtime Spike：对首选 Tool 做有时间盒的受控 POC；通过判定阈值后接受 D-06，失败则记录证据并切换 fallback。
+3. 第一条端到端切片：用 fake runtime 贯通 RoleProfile 选择、TeamProject 创建、workingDirectory、MemberSlot/初始 MemberSession、用户向 Leader 提 Feature、Leader 分派需求 Task、系统策划提交第一版 Artifact。
 4. 评审与决策垂直切片：并行 Review、fan-in、Decision Request、用户选择和 Specification Baseline 全链路可观察。
 5. 实现与 QA 垂直切片：程序提交 Build，QA 报告 Defect，Leader 分派 Debug，程序修复，原 QA 回归并通过必需 Gate。
 6. 条件专业垂直切片：加入数值范围/验收，以及 UI Design 评审、用户拍板、UI/UX Asset Bundle、集成和最终 UI 验收。
-7. 可靠性切片：逐项加入重启 reconciliation、Attention、stale impact、取消、D-07 写策略、清理 Preview 和真实 Windows E2E。
+7. 可靠性切片：重启 reconciliation、Attention、stale impact、取消、写策略、清理 Preview、Team-session 隔离测试、跨 world 隔离测试、真实 Windows E2E。
 8. 后续扩展：更多 Tool runtime、同角色多成员、worktree/merge queue、可复用 Team Blueprint、配置化 workflow 和全局观测。
-
-只有 D-01 至 D-08 均已接受、Runtime Spike 通过，且角色责任矩阵进入本文档或关联 accepted decision 后，PRD 才能改为 ready-for-agent。
 
 ### Runtime Spike 边界与判定
 
-Runtime Spike 的成功标准不是“几个 CLI 窗口一直开着”，而是应用能识别每个 MemberSlot 的原生会话、向正确会话投递 Leader 指派任务、收到结构化结果，并在同一 Session 上重复一轮。
+Runtime Spike 的成功标准不是"几个 CLI 窗口一直开着"，而是应用能识别每个 MemberSlot 的原生会话、向正确会话投递 Leader 指派任务、收到结构化结果，并在同一 Session 上重复一轮。
 
 - 当前建议的 timebox 是每个 candidate 最多 2 个工程日；正式 issue 创建时可由维护者调整。
 - 固定创建两个 MemberSlot A/B，并分别建立不同 nativeSessionId。
 - 按 A1、B1、A2、B2 顺序执行四次 Leader-assigned dispatch；A2/B2 必须分别沿用 A/B 的 nativeSessionId。
 - 错投到另一 MemberSlot 的次数必须为 0，重复创建有效 Attempt 的次数必须为 0。
 - 在四次 dispatch 中至少覆盖一次成员进程退出后 Resume，以及一次应用重启后的 reconciliation。
-- 至少一个 Task 必须从网页向指定 MemberSession 发送用户消息、显示流式或最终响应、继续一次追问，并产生一个可在 Attention 中处理后返回同一 Session 的 Decision Request；整个往返前后 nativeSessionId 必须不变并保留 trace。
-- 至少一个 Tool approval/permission 事件必须由 runtime 结构化上报到网页，不能要求用户切到外部终端才能发现。
-- 普通 Member 尝试 claim、assign 或 reassign 时必须收到结构化 permission denied，中央 Task owner 不发生变化。
-- 每次 Task submission 必须通过 TaskBoard MCP 形成结构化状态和产物引用，不能只靠终端文本判断完成。
-- 证据至少包含 MemberSlot/nativeSessionId 映射、dispatch/event trace、MCP 请求结果、重启前后 Attempt 状态和失败原因。
-- 任一关键阈值失败时，该 candidate 不得成为首版 TeamRuntimeAdapter；记录失败假设后切换 D-06 中的 fallback，不能继续用完整 UI 掩盖 runtime 缺口。
+- 至少一个 Tool approval/permission 事件必须由 runtime 结构化上报到网页。
+- 普通 Member 尝试 claim、assign 或 reassign 时必须收到结构化 permission denied。
+- 每次 Task submission 必须通过 TaskBoard MCP 形成结构化状态和产物引用。
+- 任一关键阈值失败时，该 candidate 不得成为首版 TeamRuntimeAdapter；记录失败假设后切换 D-06 中的 fallback。
 
 ## Open Decisions
 
-### 实施前阻塞
+### 已废弃
+
+| ID | 原内容 | 废弃原因 |
+| --- | --- | --- |
+| ~~D-02~~ | TeamProject 与 Project Group 的数量关系 | 用户批准完全独立，TeamProject 不再引用 Project Group |
+| ~~D-10~~ | 两种模式的关联跳转 | 用户批准无跨入口跳转 |
+
+### 已接受
+
+| ID | 内容 | 决策 |
+| --- | --- | --- |
+| AD-01 | Team 与 Project Group 完全独立 | 数据/入口完全独立，TeamProject 不引用 Project/Project Group |
+| AD-02 | World Selector 双入口 | 替代原模式选择器下拉菜单 |
+| AD-03 | 无跨入口跳转 | 禁止 AI world 和 Team world 之间的导航链接 |
+| AD-04 | Team 自有 workingDirectory | 默认 app-data 子目录，支持自定义路径 |
+| AD-05 | Team 级 write lease | 写锁锚点为 TeamProject 级别 |
+| AD-06 | 同一物理目录可重叠 | AI 项目与 Team 可指向同一目录，展示内容不同，写互斥 |
+| AD-07 | Team-session 隔离 | session.source = 'team'，AI Session Index 不污染 |
+| AD-08 | archive-first | 删除 TeamProject 前必须先归档 |
+| AD-09 | RoleProfile 自包含 | 不引用 AI 模式的 AgentHub、CliHub 或模型配置 |
+| AD-10 | MVP 固定六角色 | RoleType 可扩展，但 MVP 固定六种 |
+
+### 仍待确认
 
 | ID | 需要确认 | 选项与当前推荐 | 影响 |
 | --- | --- | --- | --- |
-| D-01 | RoleHub、AgentHub、CliHub 的真源边界 | A. RoleHub 自存 Prompt/CLI/model；B. RoleHub 做组合层，通过 agentHubAgentId 引用 AgentHub Truth File、通过 toolId 引用 Tool/CliHub（推荐）；C. RoleHub 替代 AgentHub | RoleProfile schema、编辑体验、跨 Tool 适配、删除影响与数据漂移 |
-| D-02 | TeamProject 与 Project Group 的数量关系 | A. 永久 1:1；B. 可有多个历史记录，但同一 Project Group 最多一个 active，一个 TeamProject 管多个 Feature（推荐）；C. 多个并行 active | 唯一约束、归档、写锁、跨链接和长期会话作用域 |
-| D-03 | roster 预组建与缺员补充 | Feature 启动时阻塞任何缺少的必需角色是固定规则；仍需在 A. Team 总是预组建六角色；B. 用户选择 roster，缺员时显式补充或缩小范围（推荐）；C. Leader 经用户批准后创建新成员 中选择 | 条件数值/UI 流程、会话创建、用户控制和 Feature 可启动性 |
-| D-04 | RoleType、RoleProfile、MemberSlot 与复数成员 | A. 六类角色且每类永远一个；B. schema 支持多个 Profile/Slot，MVP UI 每类一个、恰好一个 Leader；仅在没有 active Attempt，或 Feature 因 D-03 缺员仍处于 planning/blocked 时允许显式调整 roster（推荐）；C. 首版动态多成员 | assignee identity、权限、会话归属和未来扩展迁移 |
-| D-05 | 默认值、Team override 和版本升级 | A. RoleHub 修改实时影响 Team；B. Team 绑定 RoleProfileVersion/effective snapshot，允许覆盖 Tool/model，Prompt/权限升级需显式操作并 rotate Session（推荐）；C. Team 完整复制后独立编辑 | 可复现性、审计、Session 一致性和升级 UI |
-| D-06 | 首个 Tool 与受控 runtime | A. Codex app-server 类结构化 runtime POC（推荐先验证）；B. Claude structured runtime；C. 通用 PTY；运行策略还需在 on-demand Resume、managed warm process、永久常驻中选择 | 指令注入、MCP、流式事件、approval、恢复和 Windows 稳定性 |
-| D-07 | 共享 checkout 写并发 | A. Project Group 级 single-writer lease，评审并行（推荐 MVP）；B. 每成员 worktree + merge queue；C. 同 checkout 乐观并行写 | Dispatcher、写锁、冲突、失败恢复和吞吐 |
-| D-08 | 六角色责任和服务器权限矩阵 | Prompt 说明 + server capability/policy enforcement 是固定约束；仍需逐项确认各角色对 DecisionRequest、Defect、Review、Artifact、Gate、waiver、request-task 的具体权限 | Role prompt、MCP tool exposure、后端 policy 和验收 |
-
-### 进入 UI 实现前确认
-
-| ID | 需要确认 | 当前建议 |
-| --- | --- | --- |
-| D-09 | Team 工作台的精确导航和标签 | Team模式一级为 Team项目、RoleHub；TeamProject 默认工作台，并分 Feature、TaskBoard、产物与决策、缺陷与验收 |
-| D-10 | 两种模式的关联跳转 | AI 项目详情提供“打开关联 Team 项目”；TeamProject 提供“查看本地项目与普通会话” |
-| D-11 | 自动切换策略 | 默认 Smart Follow，只跟随需要用户交互的唯一后继；允许 pin、关闭自动跟随和从 Attention 手动进入 |
+| D-01（重定义） | RoleProfile prompt 真源与复用层次 | A. 完全自包含；B. 分层 base+specialization（推荐）；C. 基于模板 | RoleProfile schema、编辑体验、多 Profile 间复用 |
+| D-03 | roster 预组建与缺员补充 | A. 预组建六角色；B. 用户选择，缺员时补充或缩小范围（推荐）；C. Leader 经批准创建新成员 | 条件数值/UI 流程、会话创建、Feature 可启动性 |
+| D-04 | RoleType 与复数成员 | A. 每类永远一个；B. schema 支持多个，MVP UI 每类一个（推荐）；C. 首版动态多成员 | assignee identity、权限、会话归属 |
+| D-05 | 默认值、Team override 和版本升级 | A. 实时影响；B. 绑定版本/effective snapshot（推荐）；C. 完整复制独立编辑 | 可复现性、审计、Session 一致性 |
+| D-06 | 首个 Tool 与受控 runtime | A. Codex app-server POC（推荐）；B. Claude structured runtime；C. 通用 PTY | 指令注入、MCP、流式事件、approval、恢复和 Windows 稳定性 |
+| D-07（重定义） | 写并发策略 | Team 级 single-writer lease（已接受方向）；仍需确认：与 AI 模式写锁的互斥协议细节 | 实现细节见程序员 TEAM-DEC-001 |
+| D-08 | 六角色权限矩阵 | Prompt 说明 + server policy enforcement；逐项确认各角色对 DecisionRequest、Defect、Review、Artifact、Gate、waiver、request-task 权限 | Role prompt、MCP tool exposure、后端 policy |
+| D-09 | Team 工作台精确导航和标签 | 工作台、Feature、TaskBoard、产物与决策、缺陷与验收 | 见 UIUX.md |
+| D-11 | 自动切换策略 | 默认 Smart Follow，只跟随需要用户交互的唯一后继；允许 pin、关闭自动跟随 | 见 UIUX.md |
 
 ### 可延后
 
@@ -419,7 +495,6 @@ Runtime Spike 的成功标准不是“几个 CLI 窗口一直开着”，而是�
 - 每成员 worktree、自动 merge 和冲突解决。
 - 远程多用户、鉴权、组织级资源和费用预算。
 - 自由 peer-to-peer 聊天。
-- 跨 Project Group TeamProject。
 - 内置统一美术生成 provider；首版只要求 UI/UX 能提交、版本化、评审和验收 Asset Bundle。
 - 完整 Team Blueprint 市场、导入和更新。
 
@@ -427,14 +502,14 @@ Runtime Spike 的成功标准不是“几个 CLI 窗口一直开着”，而是�
 
 ### AionUi
 
-[AionUi](https://github.com/iOfficeAI/AionUi) 的可借鉴点是“两层角色”：
+[AionUi](https://github.com/iOfficeAI/AionUi) 的可借鉴点是"两层角色"：
 
 - 专业 Assistant Profile 保存 rules、模型、Skill、MCP 等专业配置。
 - Team runtime 再叠加通用 lead/teammate 协作规则。
 - 每个成员拥有独立 slot 和 conversation。
 - Team 内任务和消息通过 Team MCP、mailbox 和 scheduler 传递。
 
-本项目可以复用“专业 Profile + 通用 Team 协议 + 独立会话 + MCP”的结构，但不照搬普通成员可创建任务或修改 owner 的权限。本项目坚持 Leader 指派制。
+本项目可以复用"专业 Profile + 通用 Team 协议 + 独立会话 + MCP"的结构，但不照搬普通成员可创建任务或修改 owner 的权限。本项目坚持 Leader 指派制。
 
 ### SpectrAI
 
@@ -442,7 +517,7 @@ Runtime Spike 的成功标准不是“几个 CLI 窗口一直开着”，而是�
 
 ### 综合结论
 
-“让模型扮演六个角色”本身是低到中等难度；真正需要工程验证的是：
+"让模型扮演六个角色"本身是低到中等难度；真正需要工程验证的是：
 
 - 如何在不同 Tool 中稳定注入角色与 Team 协议。
 - 如何创建、识别、Resume 和轮换各成员原生 Session。
