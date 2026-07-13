@@ -110,8 +110,8 @@ World Selector 是否在每次应用启动时显示，还是记住上次 world �
 | **history** | AI world 页面访问栈 | Team world 页面访问栈 | 栈内容互不包含对方页面标识 |
 | **selection** | `selectedProjectId`、当前 Project Group、Hub 资源选中 | `selectedTeamProjectId`、当前 Feature、当前 MemberSlot | 变量在不同 state tree 中 |
 | **filter** | 项目列表搜索词、Hub 搜索词、状态筛选 | Team 项目列表搜索词、TaskBoard 筛选、Feature 筛选 | 搜索词互不覆盖 |
-| **draft** | 项目会话输入框未发送文本 | 各成员会话输入框未发送文本（按 MemberSession 独立） | 切换 world 后草稿仍在原 world |
-| **modal** | AI world 内打开的 dialog（新建项目、Preview/Impact 等） | Team world 内打开的 dialog（创建 Team 向导、Decision Request 等） | 不跨 world 弹出 dialog |
+| **draft** | 待实现（当前 AI 模式无内嵌会话输入框） | 各成员会话输入框未发送文本（按 MemberSession 独立） | 切换 world 后 Team 草稿仍在原 world；AI 草稿维度待 AI 模式增加输入框后补充 |
+| **modal** | 切换 world 时关闭当前 dialog，不冻结 | 切换 world 时关闭当前 dialog，不冻结 | 切换时关闭；返回后需重新触发操作；危险确认返回后必须重新校验（见 ISO-02-C05） |
 | **pin** | 无（当前 AI 模式无 pin） | Smart Follow pin（固定查看某成员） | pin 状态只存在于 Team state tree |
 | **expanded** | 项目详情中展开的 Hub 面板、details/summary 行 | TaskBoard 展开的任务行、产物版本链 | 展开状态各自独立 |
 
@@ -134,15 +134,22 @@ World Selector 是否在每次应用启动时显示，还是记住上次 world �
 
 #### ISO-02-C04 Dialog/弹窗隔离
 
-- AI world 打开的 dialog 在切换到 Team world 时保持打开状态（冻结），返回 AI world 时恢复。
-- Team world 打开的 dialog 在切换到 AI world 时保持打开状态（冻结），返回 Team world 时恢复。
-- 两个 world 的 dialog 不能同时可见。
+- 切换到另一个 world 时，当前 world 的打开 dialog **关闭并丢弃**（不冻结、不保留状态）。
+- 返回原 world 时不恢复 dialog。用户需要重新触发操作。
+- 两个 world 的 dialog 不能同时可见（因为切换时已关闭）。
+
+#### ISO-02-C05 危险确认过期规则
+
+Preview/Impact/Conflict dialog 在 world 切换后关闭。返回后如果用户重新触发同一操作，系统必须重新获取最新状态和 Impact，不能使用切换前的缓存数据。
+
+- 这防止用户离开期间底层状态变化（如另一成员的写回、文件变更、Tool 状态变化）导致过期确认。
+- 具体场景：用户在 Team world 打开"删除 Team"的 Preview dialog → 切到 AI world → 切回 Team world → Preview dialog已关闭 → 用户再次点击"删除 Team" → 系统重新计算 Preview 内容（可能已有新的 Feature 或 Task）。
 
 ### 提案
 
 #### ISO-02-P01 切换过渡
 
-从 World Selector 进入某个 world 时，如果该 world 有冻结的 dialog，直接恢复该 dialog 而不是先显示 world 页面再弹出 dialog。减少视觉跳动。
+从 World Selector 进入某个 world 时，直接显示该 world 的上次保存页面状态（selection/filter/expanded），不恢复任何 dialog。
 
 ### 待确认
 
@@ -235,7 +242,8 @@ RoleProfile 包含以下字段：
 |---|---|---|
 | `name` | RoleProfile 显示名称 | Team SQLite |
 | `roleType` | canonical RoleType（六选一） | Team SQLite |
-| `professionalPrompt` | 专业角色提示词全文 | Team SQLite（不引用 AgentHub Truth File） |
+| `prompt.base` | RoleType 通用角色提示词（系统提供，不可编辑） | Team SQLite（由 RoleType 推导，不引用 AgentHub） |
+| `prompt.specialization` | 用户自定义专业扩展（可编辑） | Team SQLite |
 | `defaultCliTool` | 默认 CLI/Tool 标识（toolId + command path） | Team SQLite（不引用 CliHub） |
 | `defaultModel` | 默认模型（provider + modelId） | Team SQLite（不引用 AI 模式模型配置） |
 | `sessionPolicy` | 会话轮换策略 | Team SQLite |
@@ -248,10 +256,11 @@ Team runtime 协作协议（Leader/Member 行为规则）由 Team runtime 统一
 
 RoleHub 编辑页在 Team world 内完成所有配置，不弹出或跳转到 AI world 的任何页面。
 
-- 专业提示词直接在 RoleHub 编辑页内编辑，不是在 AgentHub 中编辑再引用。
+- 专业提示词在 RoleHub 编辑页内分两层编辑：`base`（灰色只读区，显示"来自 RoleType：XXX"）+ `specialization`（白色可编辑区），不是在 AgentHub 中编辑再引用。
+- 最终生效 prompt 预览 = `base` + `specialization` + `teamProtocol`（Team runtime 注入，灰色只读），三层叠加展示。
 - CLI/Tool 选择从本机已检测 CLI 列表选择或直接输入 command path，不从 CliHub 选择。
 - Model 选择通过 provider 下拉 + modelId 输入，不从 AI 模式的模型配置选择。
-- Tool availability 检测可读取系统级（OS 层面）检测结果，但不依赖 AI 模式的 CliHub 数据。
+- Tool availability 检测读取系统级（OS 层面）检测结果（`ToolAvailabilityStore`），这是 OS 事实而非 AI 模式数据，但不依赖 AI 模式的 CliHub 数据。
 
 #### ISO-04-C03 MVP 固定六角色
 
