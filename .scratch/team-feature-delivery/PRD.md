@@ -516,9 +516,8 @@ Runtime Spike 的成功标准不是"几个 CLI 窗口一直开着"，而是应�
 | AD-05 | 同一物理目录可重叠（AI 展示原内容，Team 展示任务状态） | TEAM-DEC-001~003 |
 | AD-06 | Team-session 隔离（source='team'，AI Session Index 不污染） | TEAM-DISC 第 2 轮 + QA 质询 |
 | AD-07 | archive-first（删除前必须先归档） | TEAM-DISC 第 2 轮 |
-| AD-08 | 跨域写互斥（物理目录级跨 AI/Team 的规范化 writer 互斥） | TEAM-DISC 第 2 轮，具体合同待 D-07 确认 |
+| AD-08 | 跨域写互斥（目标：物理目录级跨 AI/Team 的 writer 互斥） | TEAM-DISC 第 2 轮，具体合同待 D-07 和 CG-07 确认 |
 | AD-09 | MVP 固定六角色（RoleType 可扩展） | TEAM-DISC 第 1 轮 |
-| AD-10 | Team ownership 必须先于所有 scanner 路径生效 | GOV-001/QA 回传 |
 
 ### 候选（待技术合同/QA 复核）
 
