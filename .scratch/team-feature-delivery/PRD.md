@@ -513,8 +513,8 @@ Runtime Spike 的成功标准不是"几个 CLI 窗口一直开着"，而是应�
 | AD-02 | World Selector 双入口 | TEAM-DISC 第 2 轮 |
 | AD-03 | 无跨入口跳转 | TEAM-DISC 第 2 轮 |
 | AD-04 | Team 自有 workingDirectory（默认 app-data 子目录，支持自定义路径） | TEAM-DISC 第 2 轮 |
-| AD-05 | 同一物理目录可重叠（AI 展示原内容，Team 展示任务状态） | TEAM-DEC-001~003 |
-| AD-06 | Team-session 隔离（source='team'，AI Session Index 不污染） | TEAM-DISC 第 2 轮 + QA 质询 |
+| AD-05 | 同一物理目录可重叠（AI 展示原内容，Team 展示任务状态；写互斥见 D-07） | TEAM-DEC-001~003 |
+| AD-06 | Team-session 隔离（目标：AI Session Index 不污染；具体实现方案见 CG-01~CG-05） | TEAM-DISC 第 2 轮 + QA 质询 |
 | AD-07 | archive-first（删除前必须先归档） | TEAM-DISC 第 2 轮 |
 | AD-08 | 跨域写互斥（目标：物理目录级跨 AI/Team 的 writer 互斥） | TEAM-DISC 第 2 轮，具体合同待 D-07 和 CG-07 确认 |
 | AD-09 | MVP 固定六角色（RoleType 可扩展） | TEAM-DISC 第 1 轮 |

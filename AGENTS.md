@@ -41,6 +41,10 @@ Hub 的职责是管理可复用资源的导入、中心库归档、解析、GitH
 
 任务分配、接单、进度、阻塞、完成、交接、DoR/DoD、RAID、变更控制、质量门禁和交付证据统一遵循 `docs/agents/project-workflow.md`。该文件不得替代具体 `.scratch/<feature>/PRD.md`、issue、`CONTEXT.md` 或已接受 ADR；发生冲突时暂停受影响工作并请求有权限者决定。
 
+### Team discussion protocol
+
+Team mode 的讨论摘要、成员回报和 Leader 对用户汇总遵循 `docs/agents/team-discussion-protocol.md`。先按 `docs/agents/project-workflow.md` 确定正式任务消息和证据必须包含什么，再按讨论协议压缩如何表达；讨论协议不得用于省略正式接单、阻塞、完成或交接的必需信息。平台、Team Governance、当前用户授权和本文件优先于两份细则。
+
 ### Triage labels
 
 使用默认的五个分诊状态标识：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。详见 `docs/agents/triage-labels.md`。
