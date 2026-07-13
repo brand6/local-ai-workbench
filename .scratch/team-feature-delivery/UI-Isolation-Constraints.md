@@ -518,6 +518,27 @@ MemberSession 恢复操作的入口在 Team 工作台会话区：
 
 恢复操作不通过 AI world 的任何入口触发。
 
+#### ISO-07-C05 跨 world 弹窗禁令
+
+任何 world 不弹出属于另一个 world 的 dialog、提示或通知。每个 world 的错误、确认、状态和反馈只在自己的 UI 层内表达。
+
+具体禁止场景：
+
+| 编号 | 场景 | 不应发生 |
+|---|---|---|
+| NEG-CROSS-01 | 用户在 AI world 操作，Team 需要用户决策 | AI world 不弹出 Team Decision Request dialog |
+| NEG-CROSS-02 | 用户在 Team world 操作，AI 有 Preview/Impact | Team world 不弹出 AI Preview/Impact dialog |
+| NEG-CROSS-03 | Team 成员 crash | AI world 不弹出 crash 恢复 dialog |
+| NEG-CROSS-04 | AI 模式有 Hub 更新 | Team world 不弹出更新提示 |
+| NEG-CROSS-05 | Team 创建向导进行中 | AI world 不显示向导进度 |
+| NEG-CROSS-06 | AI 有 Conflict/Drift | Team world 不显示 Conflict/Drift dialog |
+| NEG-CROSS-07 | Team 有未处理 Attention | AI topbar 不显示 Attention badge |
+| NEG-CROSS-08 | AI 扫描完成 | Team world 不显示扫描 toast |
+| NEG-CROSS-09 | Team 成员完成 Task | AI world 不出现 toast |
+| NEG-CROSS-10 | AI CliHub 安装完成 | Team world 不出现安装 toast |
+
+当用户在 world A，而 world B 产生需要用户注意的事件时：world B 的事件进入 B 的内部队列，不跨 world 显示任何 UI 元素，用户切回 world B 时集中展示。
+
 ### 提案
 
 #### ISO-07-P01 文案规范
