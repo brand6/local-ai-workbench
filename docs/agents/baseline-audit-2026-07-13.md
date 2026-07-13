@@ -2,7 +2,7 @@
 
 ## 基本信息
 
-- 检查时间：2026-07-13 18:24-19:00（Asia/Shanghai）。
+- 检查时间：2026-07-13 18:24-19:05（Asia/Shanghai）。
 - 项目及根目录：`E:\ai-tools\github-repo-manager`。
 - 产品与技术形态：本地 AI 项目/会话管理器；Node.js、TypeScript、React、Electron、SQLite；当前仓库构建配置包含 Windows NSIS/portable 目标。
 - 当前分支与基线：`master`，审计开始时工作区干净；HEAD `4a89360a100d85f92b023ae1bf1095487cce3da6`，比 `origin/master` ahead 24 commits。
@@ -91,7 +91,7 @@
 
 ## 待用户决定
 
-1. 是否接受 `docs/agents/project-workflow.md` 作为当前仓库 trial 基线；默认建议接受并在试行窗口后复查。
+1. trial 窗口结束后，是否把 `docs/agents/project-workflow.md` 正式采用为长期基线；当前先按根 `AGENTS.md` 入口试行。
 2. 24 个本地 commits 采用 GitHub PR、独立本地 review，还是继续只保留本地；未决定前不能声称已完成团队评审或发布准备。
 3. 是否授权另建任务调整 AionUi 角色默认权限；本次只读检查，没有修改配置。
 4. Team Feature 的 D-01 至 D-08 由谁、以何种顺序决策；在决定前保持 `needs-info`。
@@ -115,7 +115,7 @@
 
 - 高风险依赖：Team Feature D-01 至 D-08 与 Runtime Spike；全量测试门禁；24 commits 的评审/远端路径。
 - 长期阻塞：无法确认；当前没有持久化阻塞台账。
-- 待决策事项：trial 规范采纳、Git/发布路径、AionUi 权限矩阵、Team Feature open decisions。
+- 待决策事项：trial 结束后的正式采纳、Git/发布路径、AionUi 权限矩阵、Team Feature open decisions。
 - 待验收完成项：`rule-hardlink-sync` 等状态漂移事项需逐项核验；不能从代码存在直接推断全部验收完成。
 
 ### 持续改进候选
