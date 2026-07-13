@@ -1,18 +1,21 @@
 ---
-Status: proposed
+Status: user-review
 Related: ./PRD.md
 Last-Updated: 2026-07-13
+Review-Round: 1
 ---
 
 # Team 项目管理 UI/UX 方案
 
+> **评审说明**：本文档整合了 2026-07-13 的多轮讨论结论，供用户审阅。已确认决策标记为 ✓，待确认项标记为 ⏳。
+
 ## 1. 定位与目标
 
-本文把 [PRD](./PRD.md) 的 Team 项目管理方向转成可讨论的界面与交互方案。当前状态为 `proposed`；PRD、accepted decision 和后续 issue 仍是实现合同。
+本文把 [PRD](./PRD.md) 的 Team 项目管理方向转成可实现的界面与交互方案。
 
 核心体验目标：
 
-1. 用户始终知道自己在 `AI项目管理` 还是 `Team项目管理`，不会把普通会话误当 Team 流程。
+1. ✓ **完全独立的双世界**：AI 项目管理和 Team 项目管理是两个独立的"世界"，入口不同、数据独立、互不感知。
 2. 用户可以像面对现实团队一样与当前专业成员讨论；Leader 继续负责建任务、分派、改派和推进 Gate。
 3. 聊天是协作入口，Task、Artifact、Review、Decision、Defect 和 Gate 才是流程真相。
 4. 前置依赖、用户拍板、UI 资产、QA 回归和多角色验收都必须可见、可追溯。
@@ -21,23 +24,48 @@ Last-Updated: 2026-07-13
 
 ## 2. 总体信息架构
 
-### 2.1 双工作模式
+### 2.1 ✓ 双世界独立入口
 
-顶栏左侧品牌位改为显式的工作模式选择器：
+应用采用**完全独立的双世界架构**，而非单一模式选择器：
 
-- `AI项目管理`：保留 Project、Project Group、Session Index 与现有 Hub 工作流。
-- `Team项目管理`：进入 Team 项目、角色、任务、成员会话和交付流程。
+- **AI项目管理世界**：保留 Project、Project Group、Session Index 与现有 Hub 工作流。
+- **Team项目管理世界**：独立的 Team 项目、角色、任务、成员会话和交付流程。
 
-选择器使用图标、模式名和下拉箭头，菜单项同时显示一句用途说明。两个模式分别记住上次访问位置；切回后恢复页面、筛选和已选项目。
+两个世界通过 **World Selector（世界选择器）** 进入，用户主动选择进入哪个世界。
 
-品牌旁的固定返回槽继续保留，避免导航跳动。AI 模式现有 Hub 顺序不变：`CliHub / PluginHub / SkillHub / AgentHub / McpHub / HookHub`。
+#### World Selector 设计
 
-除模式选择器外，还需要保留 D-10 的关联对象直达路径：
+```
+┌─────────────────────────────────────────────┐
+│           选择工作世界                         │
+├─────────────────────────────────────────────┤
+│  ┌──────────────────┐  ┌──────────────────┐ │
+│  │  AI项目管理       │  │  Team项目管理     │ │
+│  │                  │  │                  │ │
+│  │  管理本地项目、   │  │  组建团队、分配   │ │
+│  │  工具会话和Hub    │  │  角色、管理Feature│ │
+│  │  资源             │  │  交付流程         │ │
+│  │                  │  │                  │ │
+│  │  [ 进入 ]        │  │  [ 进入 ]        │ │
+│  └──────────────────┘  └──────────────────┘ │
+│                                             │
+│  最近访问：                                  │
+│  • AI: E:\game-project                      │
+│  • Team: game-feature-team                  │
+└─────────────────────────────────────────────┘
+```
 
-- AI 项目详情的 Project Group 操作区显示 `打开关联 Team 项目`；点击后切换到 Team 模式，并直接进入该 Project Group 唯一关联的 active TeamProject。
-- TeamProject 上下文头在 Project Group 路径旁显示 `查看本地项目与普通会话`；点击后切换到 AI 模式，并定位到同一个 Project 与 Project Group。
-- 这两个动作是关联导航，不创建 Project、Team 或 Binding，也不触发 Writeback。
-- 没有关联 Team 或出现多个候选时不能静默猜测；空态入口与候选选择方式受 D-02 最终决定约束。
+- ✓ 两个入口卡片等权重，无默认选中。
+- ✓ 底部显示两个世界的最近访问记录（仅信息展示，非跳转）。
+- ✓ 键盘可操作（Tab 切换，Enter 进入）。
+- ⏳ **启动行为**：应用启动时是否直接显示 World Selector，还是记忆上次选择？（建议：记忆上次选择，提供显式切换入口）
+
+#### 隔离原则
+
+- ✓ 两个世界**完全独立**：导航栈、草稿、弹窗、toast、状态互不共享。
+- ✓ 同一物理目录**可被两个世界使用**，但 UI 层互不感知、不提示、不警告。
+- ✓ **禁止跨世界跳转**：AI 项目详情不提供"打开关联 Team 项目"，TeamProject 不提供"查看本地项目"。
+- ✓ **禁止跨世界弹窗**：Team 的 Attention、Preview/Impact 不在 AI 世界显示，反之亦然。
 
 ### 2.2 Team 模式一级导航
 
@@ -46,11 +74,11 @@ Team 模式只设置两个一级入口：
 | 入口 | 用途 |
 | --- | --- |
 | `Team项目` | 查看、创建和进入 TeamProject；汇总 Attention 与最近活动 |
-| `RoleHub` | 配置 RoleProfile，并查看 Agent、Tool、model、版本和使用影响 |
+| `RoleHub` | 配置 RoleProfile（角色提示词、工具、模型） |
 
-不把 RoleHub 追加到 AI 模式六个 Hub 后面，也不把 Attention 做成第三个一级页面。Attention 是 Team 模式的全局待处理入口，在 TeamProject 内落到右侧工作区。
+不把 RoleHub 追加到 AI 模式六个 Hub 后面，也不把 Attention 做成第三个一级页面。
 
-Team 模式顶栏右侧持续显示 `Attention (n)`。位于 Team 项目列表时，它打开跨 Team 的待处理摘要；位于 TeamProject 内时，它切到该 Team 的工作台 Attention 区。是否在多 Team 场景升级为独立 Inbox 仍见 UX-07。
+Team 模式顶栏右侧持续显示 `Attention (n)`。位于 Team 项目列表时，它打开跨 Team 的待处理摘要；位于 TeamProject 内时，它切到该 Team 的工作台 Attention 区。
 
 ### 2.3 TeamProject 本地导航
 
@@ -72,24 +100,66 @@ Team 模式顶栏右侧持续显示 `Attention (n)`。位于 Team 项目列表�
 
 默认按“需要处理 → 最近活动”排序。草稿明确显示 `setup` 或 `缺少成员`，不能与可运行 Team 混成同一健康状态。空状态只提供一个主操作，并解释 Team 与普通 AI 项目的区别。
 
-### 3.2 创建 Team 向导
+### 3.2 ✓ 创建 Team 向导
 
 采用四步向导，不用塞满配置的长弹窗：
 
-1. **绑定项目**：Team 名称、已有 Project Group。
-2. **选择成员**：从 RoleHub 选择 RoleProfile；必须且只能有一个 Leader。系统策划、程序员、QA 标记“Feature 启动前必需”，数值策划和 UI/UX 标记“按范围需要”。
-3. **校验运行配置**：集中展示每名成员最终生效的 Agent、CLI、model、权限和 availability；错误贴近对应成员。
+1. **基本信息与工作目录**：Team 名称 + 选择工作目录（通过系统文件夹选择器）。
+   - 显示已选路径（只读文本框）。
+   - 提供"更改"按钮可重新选择。
+   - **不检查**路径是否与 AI Project 重叠（双世界独立，允许同一目录被两边使用）。
+   - **不提示**"此路径已被使用"。
+2. **选择成员**：从 RoleHub 选择 RoleProfile；必须且只能有一个 Leader。系统策划、程序员、QA 标记"Feature 启动前必需"，数值策划和 UI/UX 标记"按范围需要"。
+3. **校验运行配置**：集中展示每名成员最终生效的 CLI、model、权限和 availability；错误贴近对应成员。
 4. **确认与创建**：展示影响摘要；成员会话逐项显示 `等待 / 创建中 / 就绪 / 失败`，失败项可单独重试。
 
 向导自动保存草稿并支持返回修改。创建失败不能销毁 Team 配置，也不能把部分成功包装成整体成功。
 
-### 3.3 RoleHub
+### 3.3 ✓ RoleHub（自包含配置）
 
-本节界面以 D-01 当前推荐的 B 方案为设计前提：RoleHub 延续 Hub 的中心库语义，RoleProfile 作为组合配置，不复制 AgentHub 和 Tool/CliHub 的真源内容。D-01 未接受前，这只是 proposed 布局假设，不能据此锁定 schema 或写回路径。
+RoleHub 是 Team 世界内的独立资源管理页面，**不引用 AI 模式的 AgentHub、CliHub 或模型配置**。
 
-列表按标准 RoleType 分组，每行展示 RoleProfile 名称、RoleType、版本、availability、引用的 AgentHub Agent、Tool/CLI、model、被多少 Team 使用，以及 `编辑 / 复制 / 影响`。
+#### RoleProfile 数据结构
 
-编辑使用独立页面而非小弹窗。页面双栏布局：左侧是结构化字段与引用选择，右侧是提示词来源/预览、最终生效配置和变更影响。删除、换 Agent、换 Tool 或升级版本复用 Preview / Impact / Conflict 保护。
+每个 RoleProfile 在 Team SQLite 中自包含存储：
+
+| 字段 | 说明 |
+| --- | --- |
+| `name` | RoleProfile 显示名称 |
+| `roleType` | canonical RoleType（六选一：Leader/系统策划/数值策划/UI-UX/程序员/QA） |
+| `prompt.base` | **只读**。RoleType 通用角色提示词（系统提供，不可编辑） |
+| `prompt.specialization` | **可编辑**。用户自定义专业扩展（追加到 base 之后） |
+| `defaultCliTool` | 默认 CLI/Tool 标识（toolId + command path） |
+| `defaultModel` | 默认模型（provider + modelId） |
+| `sessionPolicy` | 会话轮换策略 |
+| `description` | 角色说明 |
+| `capabilities` | 可见能力摘要（由 RoleType 派生，只读） |
+
+**提示词分层设计**：
+- `base`：RoleType 通用身份描述（如"你是一个游戏系统策划，负责..."），由系统维护，用户不可编辑。
+- `specialization`：用户自定义的专业扩展（如"你擅长 MOBA 类游戏，关注..."），用户可编辑。
+- 运行时完整 prompt = `base` + `specialization` + `teamProtocolPrompt`（Team runtime 注入，不可见）。
+
+#### RoleHub 列表页
+
+列表按标准 RoleType 分组，每行展示 RoleProfile 名称、RoleType、CLI/Tool、model、被多少 Team 使用，以及 `编辑 / 复制 / 影响`。
+
+#### RoleHub 编辑页
+
+编辑使用独立页面而非小弹窗。页面双栏布局：
+
+- **左侧**：
+  - 结构化字段（名称、RoleType、CLI/Tool、Model、Session policy）。
+  - 提示词编辑区：
+    - `base` 预览（灰色只读，显示"来自 RoleType：XXX"）。
+    - `specialization` 编辑区（白色可编辑文本框）。
+- **右侧**：
+  - 最终生效配置预览（`base` + `specialization` + `teamProtocol` 三层叠加）。
+  - 变更影响（被多少 TeamProject 引用）。
+
+删除、换 Tool 或升级版本复用 Preview / Impact / Conflict 保护。
+
+**Tool availability 检测**：读取系统级（OS 层面）检测结果，不依赖 AI 模式的 CliHub 数据。
 
 ## 4. Team 工作台
 
@@ -243,7 +313,51 @@ Bug 说明与回归结论属于 QA；修复 Attempt 属于程序员；Leader 负
 
 动效延续现有短时长：普通交互约 120ms，菜单 140–160ms，drawer 180–220ms。Smart Follow 不闪烁、不循环；超过 300ms 的等待显示 progress。遵守 `prefers-reduced-motion`。
 
-## 8. 响应式与可访问性
+## 8. ✓ 双世界隔离规则
+
+AI 项目管理与 Team 项目管理是两个完全独立的世界。以下隔离规则确保用户在两个世界间切换时不会混淆、不会丢失状态、不会看到跨世界的干扰。
+
+### 8.1 状态隔离
+
+每个世界维护独立的 UI 状态包：
+
+| 状态类型 | AI 世界 | Team 世界 | 隔离规则 |
+| --- | --- | --- | --- |
+| 导航历史 | AI 页面访问栈 | Team 页面访问栈 | 返回操作只在各自栈内后退 |
+| 选中项目 | `selectedProjectId` | `selectedTeamProjectId` | 独立状态，互不影响 |
+| 搜索/筛选 | 项目列表、Hub 搜索词 | Team 列表、TaskBoard 筛选 | 独立保存，切换世界时恢复 |
+| 草稿 | （当前 AI 模式无输入框） | 各成员会话输入框草稿 | Team 草稿按 MemberSession 独立保存 |
+| 弹窗/Dialog | AI 世界的弹窗 | Team 世界的弹窗 | 切换世界时**关闭并丢弃**，不保留 |
+| Toast 通知 | AI 世界底部 toast | Team 世界底部 toast | 独立显示，切换世界时清空当前 toast |
+| 展开状态 | Hub 面板、details/summary | TaskBoard 行、产物版本链 | 独立保存 |
+
+### 8.2 切换世界时的状态处理
+
+**切换到另一个世界时：**
+- ✓ 当前世界的弹窗（Preview/Impact/确认框）**关闭并丢弃**。
+- ✓ 当前世界的 toast **清空**。
+- ✓ 当前世界的草稿、选中项、展开状态**保存到状态包**。
+- ✓ 目标世界的状态包**恢复**（包括草稿、选中项、展开状态）。
+
+**关键规则：危险确认过期**
+- Preview/Impact/Conflict 等危险确认弹窗在切换世界后关闭。
+- 返回原世界后，如果用户重新触发同一操作，系统必须**重新获取最新状态和 Impact**，不能使用切换前的缓存数据。
+- 这防止用户在切换世界期间，后台状态变化（如另一成员写回、文件变更）导致过期确认。
+
+### 8.3 禁止跨世界交互
+
+- ✓ **禁止跨世界跳转**：AI 项目详情不提供"打开关联 Team 项目"，TeamProject 不提供"查看本地项目"。
+- ✓ **禁止跨世界弹窗**：Team 的 Attention、Preview/Impact 不在 AI 世界显示，反之亦然。
+- ✓ **禁止跨世界通知**：Team 成员 crash、Task 完成、Feature 状态变化不在 AI 世界产生任何提示。
+- ✓ **禁止跨世界引用**：RoleHub 不引用 AgentHub/CliHub，Team Session 不出现在 AI Session Index。
+
+### 8.4 物理目录重叠
+
+- ✓ 同一物理目录**可被两个世界使用**（AI Project 和 TeamProject 可指向同一目录）。
+- ✓ UI 层**互不感知**：不提示"此目录已被另一世界使用"，不警告重叠风险。
+- ✓ 两个世界对同一目录的操作**互不阻塞**，冲突由底层工具（如 Git）处理。
+
+## 9. 响应式与可访问性
 
 | 宽度 | 布局 |
 | --- | --- |
@@ -262,14 +376,35 @@ Bug 说明与回归结论属于 QA；修复 Attempt 属于程序员；Leader 负
 5. 未来拖拽必须有按钮/键盘等价操作；MVP TaskBoard 不依赖拖拽。
 6. 200% zoom 下任务名、角色、状态和主要动作不丢失。
 
-## 9. 可验证验收标准
+## 10. 可验证验收标准
 
 - [ ] AI 模式原有 Hub 顺序、品牌旁返回槽与 Project/Project Group 操作顺序不变。
-- [ ] 键盘可打开模式选择器，并恢复两个模式各自上次位置。
-- [ ] AI 项目详情可直达该 Project Group 的关联 Team；TeamProject 可返回同一 Project Group 与普通会话，缺少或存在多个候选时不静默猜测。
+- [ ] World Selector 提供两个等权重入口卡片，键盘可操作。
+- [ ] ⏳ 应用启动时 World Selector 的行为（直接显示 vs 记忆上次选择）。
+- [ ] 在 AI 世界连续返回不到达 Team 页面，反之亦然。
+- [ ] 切换世界后所有 UI 状态（selection/filter/draft/expanded）完整恢复。
+- [ ] Team 世界每个成员输入框草稿在切换后独立保留。
+- [ ] 切换世界时打开的弹窗关闭，不保留；返回后需重新触发操作。
+- [ ] Preview/Impact 弹窗切换后关闭，返回后重新触发时必须重新获取最新状态。
+- [ ] 跨世界弹窗禁令：Team 的 Attention/Preview/Impact 不在 AI 世界显示，反之亦然。
+- [ ] AI 世界 toast 不显示在 Team 世界中，反之亦然。
+- [ ] AI 项目详情中不存在"打开关联 Team 项目"入口。
+- [ ] TeamProject 上下文头中不存在"查看本地项目"入口。
+- [ ] AI Session Index 不显示 Team MemberSession。
+- [ ] Team 工作台会话区不显示 AI 普通 Session。
+- [ ] MemberSession 始终有 Task Context Strip，AI Session 没有。
+- [ ] 成员栏状态指示器同时使用文字和图标。
+- [ ] 应用重启后未完成 reconciliation 的成员不显示 running 状态。
+- [ ] 创建 Team 向导单个成员失败可重试，不丢已成功成员。
+- [ ] 删除 TeamProject 前展示 Preview/Impact。
+- [ ] Attention 只在 Team 世界出现，AI 世界不显示 Attention badge。
+- [ ] RoleHub 编辑页不弹出或跳转到 AI 世界的任何页面。
+- [ ] RoleProfile 提示词分为 base（只读）+ specialization（可编辑）两层。
+- [ ] RoleHub 不引用 AgentHub、CliHub 或 AI 模式的模型配置。
+- [ ] 创建 Team 向导不检查路径是否与 AI Project 重叠，不提示"路径已被使用"。
+- [ ] 320px 至 1280px 及 200% zoom 下无关键内容重叠或整页横向滚动。
 - [ ] Team 模式一级导航只有 `Team项目`、`RoleHub`。
 - [ ] 草稿 Team 可保存；Feature 启动前缺必需角色会阻塞并创建 Attention。
-- [ ] 单个 MemberSession 创建失败可重试，不丢已成功成员和 Team 配置。
 - [ ] 切换成员沿用当前逻辑会话；各成员输入草稿独立保留。
 - [ ] Smart Follow 遇到草稿、Pin 或弹窗时不切换，只产生 Attention。
 - [ ] 会话附近可见当前任务、输入 revision、依赖和验收标准。
@@ -279,17 +414,47 @@ Bug 说明与回归结论属于 QA；修复 Attempt 属于程序员；Leader 负
 - [ ] 验收矩阵区分必需、条件必需和不适用，并记录精确证据 revision。
 - [ ] Crash 后可恢复；轮换创建新 generation 且旧历史仍可查看。
 - [ ] 必须由用户行动的状态不会只显示一次 toast。
-- [ ] 320px 至 1280px 及 200% zoom 下无关键内容重叠或整页横向滚动。
 
-## 10. 需要确认的 UI 决策
+## 11. 需要确认的 UI 决策
 
-| 编号 | 当前建议 | 需要确认 |
-| --- | --- | --- |
-| UX-01 | 显式模式选择器已经由 PRD 选定；建议在品牌位展开带用途说明的菜单 | 只确认菜单表现与状态恢复，不重开双模式方向 |
-| UX-02 | Team 使用克制的紫色 mode accent，业务状态色不变 | 是否引入新模式强调色 |
-| UX-03 | 工作台三栏；其余四页使用全宽内容 | 成员栏是否要在所有页面常驻 |
-| UX-04 | TaskBoard MVP 使用依赖分组列表，不用 Kanban/拖拽 | 是否接受列表为默认权威视图 |
-| UX-05 | Smart Follow 默认 `智能`，有草稿/Pin 时降级为 Attention | 默认是否应改成手动 |
-| UX-06 | `向 Leader 提功能` 进入 Leader 会话，由 Leader 创建 Feature | 是否还需独立需求表单页 |
-| UX-07 | Attention 是全局入口 + 工作台右栏，不新增一级页面 | 多 Team 场景是否需要独立 Inbox |
-| UX-08 | AI Project Group 行提供 `打开关联 Team 项目`，Team 上下文头提供反向链接 | D-02 确认后补齐无关联/多候选表现 |
+| 编号 | 当前建议 | 状态 | 需要确认 |
+| --- | --- | --- | --- |
+| UX-01 | ~~模式选择器~~ → **World Selector**（两个等权重卡片） | ✓ 已确认 | - |
+| UX-02 | Team 使用克制的紫色 mode accent，业务状态色不变 | ⏳ 待确认 | 是否引入新模式强调色 |
+| UX-03 | 工作台三栏；其余四页使用全宽内容 | ⏳ 待确认 | 成员栏是否要在所有页面常驻 |
+| UX-04 | TaskBoard MVP 使用依赖分组列表，不用 Kanban/拖拽 | ✓ 已确认 | - |
+| UX-05 | Smart Follow 默认 `智能`，有草稿/Pin 时降级为 Attention | ⏳ 待确认 | 默认是否应改成手动 |
+| UX-06 | `向 Leader 提功能` 进入 Leader 会话，由 Leader 创建 Feature | ✓ 已确认 | - |
+| UX-07 | Attention 是全局入口 + 工作台右栏，不新增一级页面 | ✓ 已确认 | - |
+| ~~UX-08~~ | ~~AI Project Group 行提供 `打开关联 Team 项目`~~ | ✗ 已废弃 | 双世界完全独立，禁止跨世界跳转 |
+| UX-09 | World Selector 启动行为（直接显示 vs 记忆上次选择） | ⏳ 待确认 | 建议记忆上次选择 |
+| UX-10 | RoleProfile 提示词分层（base 只读 + specialization 可编辑） | ✓ 已确认 | - |
+| UX-11 | RoleHub 自包含（不引用 AgentHub/CliHub） | ✓ 已确认 | - |
+| UX-12 | 创建 Team 向导不检查目录重叠，不提示"路径已被使用" | ✓ 已确认 | - |
+| UX-13 | 切换世界时弹窗关闭并丢弃，返回后需重新触发 | ✓ 已确认 | - |
+| UX-14 | 危险确认过期规则（返回后重新获取最新状态） | ✓ 已确认 | - |
+| UX-15 | 跨世界弹窗禁令（Attention/Preview/Impact 不跨世界显示） | ✓ 已确认 | - |
+
+---
+
+## 变更摘要
+
+**本次更新（2026-07-13 评审稿）主要变更：**
+
+1. **§2.1 双世界独立入口**：从"模式选择器"改为"World Selector"，明确完全独立架构。
+2. **§2.1 隔离原则**：新增跨世界隔离规则（禁止跳转、禁止弹窗、禁止引用）。
+3. **§3.2 创建 Team 向导**：从"绑定 Project Group"改为"选择工作目录"，不检查重叠。
+4. **§3.3 RoleHub**：从"引用 AgentHub/CliHub"改为"自包含配置"，提示词分层（base + specialization）。
+5. **§8 双世界隔离规则**：新增完整章节，定义状态隔离、切换行为、禁止交互、目录重叠处理。
+6. **§10 验收标准**：新增 14 条隔离相关验收项。
+7. **§11 UI 决策**：标记 8 项已确认、1 项已废弃、4 项待确认。
+
+**已废弃的 PRD/UIUX 条目：**
+- PRD §"同一应用中的两个工作模式"（L22-34）：品牌位模式选择器
+- PRD "TeamProject 必须引用已登记的 Project Group identity"（L44-48）
+- PRD User-visible Requirement #2（L248）：用既有 Project Group 创建 TeamProject
+- PRD Q-06 工作模式切换（L360）
+- PRD D-10（L401）：两种模式的关联跳转
+- UIUX.md §2.1 D-10 关联对象直达路径（L35-40）
+- UIUX.md UX-08（L295）：AI Project Group 行提供 `打开关联 Team 项目`
+- UIUX.md §9 验收标准第 3 条（L269）：AI 项目详情可直达关联 Team
