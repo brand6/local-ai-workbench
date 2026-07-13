@@ -279,13 +279,20 @@ MVP 阶段 RoleType 固定为六个 canonical 类型，RoleHub 不提供"新建 
 
 #### ISO-04-P01 RoleHub 编辑页双栏布局
 
-- 左侧：结构化字段（名称、RoleType、CLI/Tool、Model、Session policy）。
-- 右侧：专业提示词编辑器、最终生效配置预览（professionalPrompt + teamProtocolPrompt 叠加）、变更影响。
+- 左侧：结构化字段（名称、RoleType、CLI/Tool、Model、Session policy）+ prompt 编辑区（`base` 只读 + `specialization` 可编辑）。
+- 右侧：最终生效配置预览（`base` + `specialization` + `teamProtocol` 三层叠加）、变更影响。
 - 编辑使用独立页面而非小弹窗，因为内容量超出 dialog 合理面积。
 
-#### ISO-04-P02 D-01 不再适用
+#### ISO-04-P02 D-01 重新定义
 
-原 PRD D-01（RoleHub/AgentHub/CliHub 真源边界）在独立前提下不再适用。RoleHub 不与 AI 模式的任何 Hub 有真源关系，不存在"组合层引用"或"替代"的问题。
+原 PRD D-01（RoleHub/AgentHub/CliHub 真源边界）在独立前提下重新定义为：
+
+> **D-01（重新定义）：RoleProfile prompt 真源与复用层次**
+> - A. 完全自包含，全文编辑
+> - B. 分层：RoleType base + RoleProfile specialization（系统策划推荐，UI/UX 赞同）
+> - C. 基于模板，支持参数化
+
+UI/UX 推荐选项 B。这不是引用外部 Hub，而是 Team 内部的分层复用。
 
 ### 待确认
 
