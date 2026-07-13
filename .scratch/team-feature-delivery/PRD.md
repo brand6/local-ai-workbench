@@ -397,7 +397,7 @@ flowchart TD
 - RoleType：六个 canonical 角色及稳定的 workflow capability。
 - RoleProfile：RoleHub 中的可复用配置（真源方案待 D-01 确认）。
 - MemberSlot：TeamProject 中一个具体成员实例，绑定 RoleProfile 和 effective runtime config。
-- MemberSession：MemberSlot 的逻辑会话 generation、nativeSessionId、source='team'、runtime state 和恢复信息。
+- MemberSession：MemberSlot 的逻辑会话 generation、nativeSessionId、runtime state 和恢复信息。AI Index 不受 Team session 污染（已批准目标）；具体实现方案见 CG-01~CG-05。
 - Feature：一个交付目标及其阶段、完成规则、活动历史。
 - Task / TaskAttempt：计划与每次具体执行，记录 assignee、输入版本、Session、结果和 retry lineage。
 - ArtifactRevision、ReviewFinding、DecisionRequest、TestCampaign、Defect、AcceptanceGate：结构化交付与门禁记录。
@@ -413,7 +413,7 @@ flowchart TD
 - 确定性治理：Leader 指派、依赖、角色权限和验收 Gate 必须由后端强制，而不是依赖 Prompt 自觉。
 - 渐进式 Tool 支持：首版只验证一个受控 TeamRuntimeAdapter，不能把现有 launch/resume terminal 能力等同于 Team runtime 能力。
 - **跨域写互斥**：物理目录级跨 AI/Team 的规范化 writer 互斥（D-07 重定义，待确认具体合同）。
-- **Team-session 隔离**：Team session 标记 source='team'，全链路域隔离（CG-03）。
+- **Team-session 隔离**：AI Index 不受 Team session 污染（已批准目标）；具体实现方案见 CG-01~CG-05。
 - **跨入口零耦合**：AI world 和 Team world 之间无跨入口深链。
 
 ### 方案比较
