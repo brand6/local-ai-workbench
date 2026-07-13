@@ -1,38 +1,39 @@
-Status: ready-for-agent
+Status: needs-info
 Last-Updated: 2026-07-13
 
 # PRD: Team 项目管理与 Feature Delivery
 
 ## 当前成熟度
 
-经过两轮跨角色讨论（TEAM-DSN-001~004 研读、TEAM-DISC-001~008 讨论、TEAM-DEC-001~003 决策），以及 GOV-001/QA 回传的技术合同与验收边界，以下事项已明确分层为：**已批准**、**候选（待技术合同/QA 复核）**和**待决策**。
+经过两轮跨角色讨论（TEAM-DSN-001~004 研读、TEAM-DISC-001~008 讨论、TEAM-DEC-001~003 决策），以及 GOV-001/QA 回传的技术合同与验收边界，以下事项已明确分为三层：**已批准**、**候选（待技术合同/QA 复核）**和**待决策**。
+
+本文档保持 needs-info，因为候选技术合同（CG-01~CG-07）和待决策项（D-01/D-03~D-08/D-09/D-11、feature flag、RoleProfile 真源、Runtime Spike）仍会改变核心数据结构或运行时边界。在这些问题确认前，不拆 implementation issue，也不直接进入完整实现。
 
 **已批准（用户/Leader 已确认，不可回退）：**
 
 - 数据/入口独立：Team 与 AI 项目管理的数据模型和入口完全独立，TeamProject 不引用 Project/Project Group
 - 同一物理目录可重叠：AI 项目与 Team 可指向同一目录，但展示内容不同
 - 无跨入口跳转：禁止 AI world 和 Team world 之间的导航链接
-- Team ownership 必须先于所有 scanner 路径生效
-- AI Session Index 零污染：Team session 不进入 AI 模式的 Session Index 和自动项目注册
-- 物理目录级跨域 writer 互斥：AI 和 Team 对同一目录的写操作必须互斥
+- AI Session Index 零污染（目标）：Team session 不进入 AI 模式的 Session Index 和自动项目注册路径。具体实现方案（source 字段、全链路过滤、claim 时序、归属失败口径等）见候选技术合同
+- 物理目录级跨域 writer 互斥（目标）：AI 和 Team 对同一目录的写操作必须互斥。具体互斥协议、锁粒度、identity 规范化等见 D-07 和 CG-07
 - archive-first：删除 TeamProject 前必须先归档
 
 **候选（技术合同已提出，需程序员/QA 复核后升级为已批准）：**
 见下方"候选技术合同"章节。
 
 **待决策（仍可改变核心数据结构或运行时边界的开放问题）：**
-- D-01（重定义）：RoleProfile prompt 真源与复用层次
+- D-01（重定义）：RoleProfile prompt 真源与复用层次。自包含方向是讨论收敛方向，但具体方案待 D-01 确认
 - D-03：roster 预组建与缺员补充
 - D-04：RoleType 与复数成员
 - D-05：默认值、Team override 和版本升级
 - D-06：首个 Tool runtime candidate 和 Runtime Spike 判定
-- D-07（重定义）：跨 AI/Team 的规范化物理目录写入互斥
+- D-07（重定义）：跨 AI/Team 的规范化物理目录写入互斥（具体合同）
 - D-08：六角色权限矩阵
-- RoleProfile 真源：自包含方案待 D-01 确认
+- D-09：Team 工作台精确导航和标签（见 UIUX.md，proposed）
+- D-11：自动切换策略（见 UIUX.md，proposed）
 - feature flag 策略
+- RoleProfile 真源（具体方案待 D-01 确认）
 - Runtime candidate/Spike 判定
-
-本文档为 Team 功能开发的权威合同。候选和待决策项均标记清楚，不伪造批准状态。
 
 ## Problem Statement
 
@@ -108,11 +109,7 @@ TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-
 
 ### 跨域写互斥
 
-**已批准方向：物理目录级跨 AI/Team 的规范化 writer 互斥。** 具体合同待 D-07 重定义确认。
-
-- 同一物理目录在任一时刻最多有一个 world 持有 active write lock。
-- 评审（只读）可并行。
-- 当 Team workingDirectory 与 AI Project 目录重叠时，写锁必须跨域互斥。
+**已批准目标：物理目录级跨 AI/Team 的 writer 互斥。** 同一物理目录在任一时刻最多有一个 world 持有 active write lock。具体互斥协议、锁粒度、超时、fallback、物理 writer identity 规范化（CG-07）待 D-07 确认。
 
 ### 入口隔离
 
@@ -307,13 +304,9 @@ MemberSlot 和 MemberSession 属于 TeamProject，不属于单个 Task，也不�
 
 ### Team-session 隔离
 
-**已批准：Team session ownership 必须先于所有 scanner 路径生效。AI Session Index 零污染。**
+**已批准目标：AI Session Index 零污染。** Team session 不进入 AI 模式的 Session Index 和自动项目注册路径。
 
-- Session 表新增 `source` 字段（enum: `'ai-project'` | `'team'`），默认 `'ai-project'`
-- TeamRuntimeAdapter 创建 session 时写入 `source = 'team'`
-- **全链路过滤**（见 CG-03）：所有 session 读写路径（ingestion、upsert、增量/全量/重启扫描、列表、计数、详情、resume、warning、repair、relocation）必须检查 `source` 字段
-- **claim 竞态防护**（见 CG-02）：Runtime Spike 必须证明 claim 在文件可被 scanner 观察前已建立
-- **归属失败口径**（见 CG-04）：归属判定失败的 session 进入隔离状态，不自动归类
+**具体实现方案为候选（见 CG-01~CG-05），包括但不限于：** session source 字段设计、TeamRuntimeAdapter 写标记、全链路过滤注入点、claim 竞态防护、归属失败口径。在候选合同通过程序员/QA 复核前，以下仅为建议方向，不是实现合同。
 
 ### TaskBoard MCP
 
