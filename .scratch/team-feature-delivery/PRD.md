@@ -545,7 +545,7 @@ Runtime Spike 的成功标准不是"几个 CLI 窗口一直开着"，而是应�
 | D-09 | Team 工作台精确导航和标签 | 工作台、Feature、TaskBoard、产物与决策、缺陷与验收 | 见 UIUX.md（proposed） |
 | D-11 | 自动切换策略 | 默认 Smart Follow，只跟随需要用户交互的唯一后继；允许 pin、关闭自动跟随 | 见 UIUX.md（proposed） |
 | - | feature flag 策略 | 待决策 | 首版可放在 feature flag 后 |
-| - | RoleProfile 真源 | 自包含方向已定，具体方案待 D-01 确认 | RoleProfile schema |
+| - | RoleProfile 真源 | 待 D-01 确认 | RoleProfile schema |
 
 ### 可延后
 
