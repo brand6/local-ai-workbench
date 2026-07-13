@@ -605,11 +605,16 @@ Attention 不使用纯颜色传达紧急度，始终配文字和图标。
 |---|---|---|
 | 程序员 | ISO-05-D01：物理目录重叠时 Session Index 过滤方案 | 待程序员确认 |
 | 程序员 | 前端状态管理隔离方案（state tree 分离或命名空间） | 待程序员提案 |
-| 程序员 | Tool availability 检测 API 的系统级抽取（ISO-04-D01） | 待程序员确认 |
-| 系统策划 | MVP 固定六角色 + schema 可扩展（ISO-04-C03） | 待系统策划确认 |
+| 程序员 | OS 级 ToolAvailabilityStore 抽取（ISO-04-D01） | UI/UX 推荐选项 B（OS 级共享），待程序员确认 |
+| 程序员 | RoleProfile 不引用 AgentHub/CliHub 的后端实现 | UI/UX 坚持不引用（ISO-04-C01），待程序员确认 |
+| 系统策划 | MVP 固定六角色 + schema 可扩展（ISO-04-C03） | 系统策划赞同 |
+| 系统策划 | RoleProfile prompt 分层 base + specialization（ISO-04-C01/P01） | 系统策划推荐，UI/UX 赞同 |
+| 系统策划 | D-01 重新定义为 prompt 分层决策（ISO-04-P02） | 系统策划推荐选项 B，UI/UX 赞同，待 Leader 确认 |
 | 系统策划 | "向 Leader 提功能"在独立入口下的用户可见性 | 待系统策划确认 |
-| QA | UIUX-ISO-01~04 作为验收不变量 | 已初步对齐 |
+| 系统策划 | 可选手动关联（跨入口） | UI/UX 拒绝（与 ISO-03 冲突），待 Leader 裁定 |
+| QA | UIUX-ISO-01~07 作为验收不变量 | ISO-02 A/B/C 已确认更新；其余待 QA 细化 |
 | QA | Session/MemberSession 负向测试场景 | 已初步对齐，待 QA 细化 |
+| QA | 跨 world 弹窗禁令 NEG-CROSS-01~10 | 新增（ISO-07-C05），待 QA 纳入测试 |
 
 ## 附录 C：验收标准清单
 
@@ -619,10 +624,11 @@ Attention 不使用纯颜色传达紧急度，始终配文字和图标。
 - [ ] Team 顶栏品牌为"Team项目管理"，导航链接为 `Team项目`、`RoleHub`，不含 AI 相关入口。
 - [ ] World Selector 提供两个等权重入口卡片，键盘可操作。
 - [ ] 在 AI world 连续返回不到达 Team 页面，反之亦然。
-- [ ] 切换 world 后所有 UI 状态（selection/filter/draft/modal/pin/expanded）完整恢复。
-- [ ] AI world 输入框草稿在切换后保留。
+- [ ] 切换 world 后 selection/filter/pin/expanded 完整恢复；draft（Team 侧）独立保留。
 - [ ] Team world 每个成员输入框草稿在切换后独立保留。
-- [ ] AI world 打开的 dialog 切换后冻结，返回时恢复。
+- [ ] 切换 world 时打开的 dialog 关闭，不冻结；返回后需重新触发操作。
+- [ ] Preview/Impact dialog 切换后关闭，返回后重新触发时必须重新获取最新状态（ISO-02-C05）。
+- [ ] 跨 world 弹窗禁令（ISO-07-C05）：NEG-CROSS-01 至 10 场景全部不出现跨 world 弹窗或提示。
 - [ ] AI world toast 不显示在 Team world 中，反之亦然。
 - [ ] AI 项目详情中不存在"打开关联 Team 项目"入口。
 - [ ] TeamProject 上下文头中不存在"查看本地项目"入口。
