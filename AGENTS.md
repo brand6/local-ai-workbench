@@ -37,6 +37,10 @@ Hub 的职责是管理可复用资源的导入、中心库归档、解析、GitH
 
 本仓库的 Issues 和 PRD 使用 `.scratch/` 下的本地 Markdown 文件管理。详见 `docs/agents/issue-tracker.md`。
 
+### Project workflow
+
+任务分配、接单、进度、阻塞、完成、交接、DoR/DoD、RAID、变更控制、质量门禁和交付证据统一遵循 `docs/agents/project-workflow.md`。该文件不得替代具体 `.scratch/<feature>/PRD.md`、issue、`CONTEXT.md` 或已接受 ADR；发生冲突时暂停受影响工作并请求有权限者决定。
+
 ### Triage labels
 
 使用默认的五个分诊状态标识：`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`。详见 `docs/agents/triage-labels.md`。
