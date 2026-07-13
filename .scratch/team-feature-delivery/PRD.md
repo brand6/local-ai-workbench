@@ -1,229 +1,451 @@
-Status: ready-for-agent
+Status: needs-info
 
-# PRD: Team Feature Delivery（团队功能交付工作流）
+# PRD: Team 项目管理与 Feature Delivery
+
+最后更新：2026-07-13
+
+## 当前成熟度
+
+本轮已经确认产品方向、初始角色目录、Leader 指派制、成员长期逻辑会话，以及从需求到评审、实现、QA、Debug 和验收的主流程。
+
+本文档暂时保持 needs-info，而不是 ready-for-agent。原因不是方案不可行，而是 RoleHub 真源、TeamProject 数量关系、角色实例模型、配置版本、首个受控 Tool runtime、写并发策略和角色权限矩阵仍会改变核心数据结构或运行时边界。在这些问题确认前，不拆 implementation issue，也不直接进入完整实现。
 
 ## Problem Statement
 
-当前应用能够按 Project、Project Group 和 Tool 管理本机会话索引、启动或 Resume Session，并通过各 Hub 管理可复用资源及项目侧启用状态，但还不能模拟一支现实开发团队围绕一个功能持续协作。用户可以分别打开多个 AI CLI，也可以为它们准备 Agent、Skill 或 MCP，却缺少一个由 Leader 负责拆解、分配、推进和收口的中央工作流。
+当前应用能够按 Project、Project Group 和 Tool 管理本机会话索引、启动或 Resume Session，并通过 SkillHub、AgentHub、McpHub、HookHub、PluginHub、CliHub 等 Hub 管理可复用资源及项目侧启用状态，但还不能模拟一支现实开发团队围绕多个 Feature 长期协作。
 
-单纯增加多个聊天窗口或让成员自由认领任务不足以解决这个问题。真实开发中的一个功能会经历需求讨论、策划案版本迭代、跨角色评审、用户决策、UI 设计拍板、美术资产制作、程序开发、QA 测试、缺陷修复、回归测试和多角色验收。每个阶段都有明确责任人、输入产物、前后依赖和完成门禁；成员说“做完了”不等于产物已经被接受，聊天记录也不能替代正式的任务、决策、版本和验收记录。
+单纯增加多个聊天窗口、让成员自由认领任务，或者为每次任务临时创建一个全新会话，都不能形成真实的开发闭环。一个 PVP Feature 通常会经历需求讨论、策划案迭代、跨角色评审、用户决策、UI 设计拍板、资产制作、程序开发、QA 测试、缺陷修复、回归测试和多角色验收。每个阶段都有明确责任人、输入产物、依赖和完成门禁；聊天中的“完成了”不能代替正式任务、版本、缺陷和验收记录。
 
-以 PVP 功能为例，用户希望先向 Leader 描述目标，由 Leader 创建 Feature 和首个“需求讨论与定稿”任务并分配给系统策划。网页随后进入系统策划的长期 Session，用户和系统策划共同形成策划案。Leader 再让数值、UI、程序和 QA 从各自专业角度评审，系统策划整合意见并把需要取舍的问题交给用户决策。策划案形成 Baseline 后，Leader 创建 UI 设计、用户拍板、美术资产、程序开发和测试任务；QA 与程序围绕 Defect 反复修复和回归；最后通过 QA、系统策划以及条件性的数值和 UI 验收后，Feature 才能完成。
+用户需要的是一个与现有 AI 项目/会话管理并列、但仍复用同一份 Project、Project Group、Tool、Hub 和本地目录真源的 Team 项目管理工作模式。
 
-用户需要的不是一个新的通用文件管理器或聊天应用，而是当前 Project Group 内的一套本地、可追溯、可恢复、由中央事实源驱动的 Feature Delivery 工作流。
+## Product Direction
 
-## Solution
+### 同一应用中的两个工作模式
 
-在当前 Project Group 中增加 Team Feature Delivery 能力。用户从 Leader Session 提出一个功能目标后，Leader 创建一个 Feature，并为该 Feature 启动一个 Team Run。Team Run 持有固定的 Member Slot、成员长期 Session、中央 Task Graph、产物版本、评审、用户决策、验收门禁、Defect 和运行事件。
+应用采用两个显式工作模式，不拆成两个安装包或两个互不相干的系统：
 
-任务只由 Leader 创建、分配或转派。普通成员不能从公共池自行认领任务，也不能修改任务归属。中央 Task Graph 是唯一任务真源；每个成员看到的“我的任务”只是按 assignee 过滤的视图。任务在已经分配、前置依赖完成且成员空闲时，由后端 Dispatcher 自动发送到该成员的长期 Session。同一 Feature 内的相关任务默认 Resume 或继续同一成员 Session；无关上下文或明确要求新上下文时进行 Session Rotation，旧 Session 保留为历史引用而不是被清空。
+- AI项目管理：保留当前 Project、Project Group、Tool、Session Index、普通 New/Resume Session，以及现有各 Hub 的能力。
+- Team项目管理：管理 TeamProject、RoleHub、Team 组建、长期成员会话、Feature、TaskBoard、产物、决策、评审、Defect 和验收。
 
-每个成员的 CLI 可以在 Team Run 活跃期间保持运行。应用保留向成员发送指令的受控通道，并给成员注入临时 TaskBoard MCP。Leader 分配任务后，后端向正确成员发送一条任务触发指令；成员通过 MCP 读取被分配的任务，调用开始、提交、阻塞、评论、决策请求等工具更新中央状态，完成后回到 idle。MCP 负责结构化任务交互，成员原生 Session 历史仍由对应 Tool 拥有，应用只保存关联引用。
+左上角的 AI项目管理 品牌区域改为显式工作模式选择器，而不是点击后无提示地来回切换：
 
-网页提供 Feature Run 工作台：中央区域显示当前成员 Session，侧边显示阶段化任务图、成员状态、当前任务、产物和需要用户处理的决策。首个需要用户参与的后继任务可以通过 Smart Follow 自动切换到对应成员；后台并行评审、普通进度和工具输出不抢占用户焦点。用户可以固定当前 Session、关闭自动跟随或从 Attention Inbox 主动进入等待处理的任务。
+~~~text
+AI项目管理 ▼
+├─ AI项目管理
+└─ Team项目管理
+~~~
 
-首版采用固定的 `game_feature_delivery_v1` 工作流，而不是先建设通用 DAG 编辑器。工作流覆盖需求、跨角色评审、用户决策、实现、QA/程序 Defect 往返和验收闭环，并按 Feature 是否涉及 UI 或数值体验条件化创建对应任务与门禁。
+切换到 Team 模式后，标题显示 Team项目管理。两个模式分别保留自己的导航位置和选中状态，避免用户返回时丢失正在查看的 Project、TeamProject、Feature 或成员会话。
 
-## User Stories
+### TeamProject 与 Project Group 的边界
 
-1. As a local developer, I want to describe a feature goal to a Leader, so that I do not have to manually coordinate every AI member.
-2. As a local developer, I want the Leader to create one Feature for my goal, so that all discussion, tasks, artifacts, defects, and acceptance records have one parent.
-3. As a local developer, I want the Feature scoped to the current Project Group, so that all work uses the intended `targetRootPath`.
-4. As a local developer, I want a Feature to remain distinct from a Project and Subproject Group, so that temporary team work does not create false projects.
-5. As a local developer, I want the Leader to create the first requirements task and assign it to the system designer, so that the workflow begins with a clear owner.
-6. As a local developer, I want the page to enter the system designer Session when requirements discussion starts, so that I can immediately participate in the task that needs me.
-7. As a local developer, I want the current Feature, stage, task, and member shown above the conversation, so that I always know the context of my message.
-8. As a local developer, I want unsent drafts preserved when switching members, so that automatic navigation never loses my input.
-9. As a local developer, I want to pin the current member Session, so that background work cannot take over my screen.
-10. As a local developer, I want Smart Follow, Leader-only follow, and manual navigation modes, so that I can choose how actively the application navigates for me.
-11. As a local developer, I want background review tasks to produce notifications without changing my active Session, so that parallel work remains visible but not disruptive.
-12. As a local developer, I want one Attention Inbox for decisions, approvals, permissions, crashes, and blockers, so that important actions do not disappear in transient toasts.
-13. As a Leader, I want to create tasks in a central Task Graph, so that the entire Feature has one authoritative plan.
-14. As a Leader, I want to assign every executable task to a concrete Member Slot, so that responsibility is unambiguous.
-15. As a Leader, I want to record a required role separately from the assigned Member Slot, so that assignment can respect capability while remaining instance-specific.
-16. As a Leader, I want to reassign a task after stopping its active Attempt, so that two members cannot unknowingly execute the same task.
-17. As a Leader, I want to add dependencies between tasks, so that downstream work cannot start before required inputs are accepted.
-18. As a Leader, I want independent reviews to run in parallel, so that system, numeric, UI, engineering, and QA feedback can be collected efficiently.
-19. As a Leader, I want fan-in tasks to wait for every required review or explicit waiver, so that integration never silently ignores a discipline.
-20. As a Leader, I want the workflow to expand progressively by stage, so that the board does not fill with speculative implementation tasks before requirements are baselined.
-21. As a Leader, I want the backend to enforce required gates, so that a model prompt cannot accidentally skip a dependency, review, or acceptance rule.
-22. As a Leader, I want to pause, resume, cancel, retry, and stop a Team Run, so that long-running work remains under user control.
-23. As a Leader, I want only one active task per member in the first version, so that one Session does not receive overlapping instructions.
-24. As a system designer, I want to own the specification artifact, so that other roles submit findings without creating competing specification copies.
-25. As a system designer, I want to discuss requirements with the user in my persistent Session, so that related decisions retain conversational context.
-26. As a system designer, I want to publish Specification Revision v1, v2, and later versions, so that every reviewer and implementer knows which version they consumed.
-27. As a system designer, I want review findings grouped by source role and resolution, so that I can integrate feedback systematically.
-28. As a system designer, I want to raise a structured Decision Request with options, recommendation, and impact, so that the user can resolve real trade-offs.
-29. As a system designer, I want a new Baseline only after required findings and decisions are resolved, so that implementation begins from an agreed specification.
-30. As a numeric designer, I want numeric review tasks only when the Feature includes numeric experience or balance work, so that irrelevant approval is not required.
-31. As a numeric designer, I want calculations, tables, and assumptions attached as versioned artifacts, so that numeric acceptance is reproducible.
-32. As a numeric designer, I want final numeric acceptance tied to a specific Build and configuration revision, so that an older approval cannot validate changed values.
-33. As a UI member, I want to create a versioned UI Design from the baselined specification, so that visual work has an explicit input.
-34. As a UI member, I want system design, engineering, and QA to review the UI Design from their own perspectives, so that functional, technical, and testability problems are found before production.
-35. As a UI member, I want to integrate UI findings into a new design revision, so that the user approves one coherent proposal.
-36. As a local developer, I want to approve the UI Design before art assets are generated, so that production work does not begin from an unapproved direction.
-37. As an art-producing member, I want asset production created only after UI Design approval, so that generated or authored assets map to a stable design.
-38. As an art-producing member, I want every asset bundle linked to its UI Design revision, so that stale assets can be detected after a design change.
-39. As a UI member, I want art assets reviewed for completeness, specification, and design consistency, so that programmers receive an accepted Asset Bundle.
-40. As a programmer, I want implementation tasks to reference exact specification, UI Design, Asset Bundle, and numeric revisions, so that I do not implement against ambiguous chat context.
-41. As a programmer, I want non-UI feature logic to proceed when its dependencies are ready, so that UI asset production does not unnecessarily block independent work.
-42. As a programmer, I want UI integration blocked until required assets are accepted, so that placeholders are not mistaken for final output.
-43. As a programmer, I want to submit a Build, commit, patch, or other implementation artifact rather than merely marking a task done, so that downstream QA has a concrete target.
-44. As a QA member, I want to review specifications and UI designs for testability before implementation, so that acceptance criteria are defined early.
-45. As a QA member, I want one Test Campaign to remain active across multiple Builds, so that testing and regression history stay together.
-46. As a QA member, I want to create a Defect with expected result, actual result, reproduction steps, evidence, severity, and affected Build, so that the problem is actionable.
-47. As a QA member, I want the Leader to triage and assign each Defect, so that I report and verify defects without becoming the development dispatcher.
-48. As a programmer, I want a Debug task linked to the originating Defect and failed evidence, so that I know exactly what must be fixed.
-49. As a programmer, I want to mark a Defect ready for QA after submitting a new Build, so that I cannot close my own fix without independent verification.
-50. As a QA member, I want regression work routed back to the same persistent QA Session, so that the original reproduction context is retained.
-51. As a QA member, I want to close or reopen a Defect after regression, so that the fix history remains explicit.
-52. As a local developer, I want blocking Defects to prevent Feature completion, so that a function cannot be declared done while known critical problems remain.
-53. As an acceptance reviewer, I want my decision tied to an artifact or Build revision and explicit criteria, so that acceptance has evidence.
-54. As a system designer, I want to accept final functional behavior against the baselined specification, so that implementation matches the intended rules and experience.
-55. As a UI member, I want to accept the final UI implementation against the approved design and assets, so that visual delivery matches the agreed proposal.
-56. As a numeric designer, I want numeric acceptance required only when the Feature has numeric scope, so that the gate is conditional and meaningful.
-57. As a QA member, I want QA pass to be a mandatory completion gate for every Feature, so that discipline-specific acceptance does not replace testing.
-58. As a local developer, I want the Feature complete only when required acceptance gates pass, all blocking Defects close, and all Decision Requests resolve, so that “done” has a deterministic meaning.
-59. As a local developer, I want a failed acceptance to create a Defect and targeted Debug work rather than erasing previous completed tasks, so that delivery history remains auditable.
-60. As a local developer, I want only affected acceptance gates reopened after a fix, so that unrelated disciplines do not repeat approval unnecessarily.
-61. As a member, I want related tasks in the same Feature to continue my current Session, so that I retain role-specific context.
-62. As a member, I want an unrelated task or explicit fresh-context request to rotate to a new Session, so that stale context does not contaminate new work.
-63. As a member, I want old Sessions preserved after rotation, so that history is not destructively cleared.
-64. As a member, I want task state and artifacts stored outside my Session context, so that work can recover even if my native Session cannot Resume.
-65. As a member, I want task assignment delivered automatically to my open CLI, so that I do not poll the board or manually claim work.
-66. As a member, I want TaskBoard MCP tools scoped by my Member Slot and role, so that I can update my work without modifying another member's assignment.
-67. As a member, I want to submit comments, blockers, findings, artifacts, and Decision Requests through structured actions, so that important results are not buried in terminal output.
-68. As a local developer, I want each member's runtime, task, approval, and crash state visible, so that an open CLI is not mistaken for an actively working member.
-69. As a local developer, I want a stopped or crashed member to Resume from its native Session ID where supported, so that application restarts do not discard useful context.
-70. As a local developer, I want workflow state persisted independently of Tool-native history, so that the manager remains the truth for Feature delivery without owning native Session files.
-71. As a local developer, I want writing members isolated or serialized, so that concurrent AI work does not corrupt the same checkout.
-72. As a local developer, I want failed and cancelled worktrees, artifacts, and logs preserved until explicit cleanup, so that recoverable work is not destroyed.
-73. As a developer of the manager, I want a fake member runtime for deterministic workflow tests, so that Feature state machines can be verified without model calls.
-74. As a developer of the manager, I want Team support computed from explicit runtime capability, project enablement, and local availability, so that ordinary Session Tool support is not mistaken for Team capability.
-75. As a developer of the manager, I want the TaskBoard MCP to be a temporary runtime dependency rather than a project McpHub Binding, so that Team execution does not silently modify project configuration.
-76. As a developer of the manager, I want Team Blueprints to reference AgentHub, SkillHub, and McpHub resource identities, so that composition does not copy or replace Hub truth.
-77. As a developer of the manager, I want project writeback and Hub Apply actions to retain Preview, Impact, Backup, Conflict, Drift, and Unmanaged File protections, so that Team execution cannot bypass existing ownership contracts.
-78. As a developer of the manager, I want tests to cover the complete PVP reference scenario, so that the workflow is proven through user-visible behavior rather than isolated table operations.
+TeamProject 是应用拥有的长期协作容器，不是新的文件系统 Project，也不是新的 Subproject Group。
 
-## Implementation Decisions
+- 每个 TeamProject 必须引用一个已登记的 Project Group identity，即 projectId + targetRootPath。
+- targetRootPath 必须对应 Root Group 或 Subproject Group。
+- TeamProject 不复制目录、Tool availability、Hub Binding 或 Session Index 真源。
+- 如果目标目录尚未登记，创建流程应先调用既有 Project 登记能力，而不是在 Team 模块创建第二套目录记录。
+- TeamProject 持有 Team roster、MemberSlot 和长期 MemberSession。
+- 一个 TeamProject 可以承载多个 Feature；每个 Feature 是一个具体交付目标，例如 PVP。
+- 同一个 Project Group 是否允许多个活跃 TeamProject，仍见 Open Decisions。
 
-- The feature is scoped to one current Project Group using `projectId + targetRootPath` and is not a new top-level Project or Subproject Group.
-- A `Feature` is the user-visible aggregate for one deliverable such as PVP. It owns overall stage, completion rules, Task Graph, artifacts, decisions, reviews, acceptance records, Defects, and activity history.
-- A `Team Run` is the runtime execution attached to a Feature. The first version uses one Team Run per Feature and preserves the separation so a stopped runtime does not erase Feature history.
-- A reusable `Team Blueprint` may define the roster and reference AgentHub, SkillHub, and McpHub identities. The Feature copies neither Hub truth nor project-side generated files into a new source identity.
-- A `Member Slot` is a concrete position in one Team Run. It stores role identity, selected Tool, optional AgentHub reference, runtime policy, and current Member Session.
-- A `Member Session` is a logical continuation of one Tool-native Session. Related tasks within one Feature continue the current Session by default. Fresh context creates a new Session generation and preserves the old generation as history.
-- A `Task Attempt` records each concrete execution, including assigned member, input artifact revisions, native Session link, start/end state, result, failure, cancellation, and retry lineage.
-- The central Task Graph is the only task truth. Member boards are filtered views and never separate stores.
-- Only the Leader or an explicit human override can create assignments, change `assignee`, reassign, cancel, or waive tasks. Ordinary members cannot claim unassigned work.
-- Required role and concrete assignee are separate concepts. Required role constrains assignment; assignee identifies the actual Member Slot responsible for execution.
-- Assignment alone does not start work. A task becomes dispatchable only when it has an assignee, all required predecessor tasks or gates are accepted, the assigned member is idle, and no Feature-level blocker prevents execution.
-- The first version allows at most one active task per Member Slot. Additional assigned tasks stay queued in dependency and priority order.
-- Feature stages include requirements, cross-role review, awaiting user decision, approved/baselined, implementing, validating, acceptance, completed, blocked, and cancelled.
-- Task lifecycle distinguishes planned or assigned work, active execution, blocked work, submission, acceptance, requested changes, failure, cancellation, and supersession. “Submitted” never implies “accepted.”
-- Review lifecycle and Defect lifecycle remain separate from Task lifecycle. A generic `waiting` or `debug` status must not carry several unrelated meanings.
-- Specification, UI Design, Asset Bundle, numeric configuration, Build, test report, patch, commit, and other deliverables are `Artifact Revision` records. Downstream tasks bind to exact revisions rather than “latest” mutable content.
-- When a new artifact revision invalidates an unfinished downstream input, the application marks the consumer stale and requires impact resolution before continuing.
-- Review members submit structured findings against one artifact revision. The artifact owner integrates findings and publishes a new revision; reviewers do not concurrently edit the same truth artifact.
-- A `Decision Request` contains the question, options, recommendation, impact, requesting member, blocking scope, user decision, and decision time. Blocking downstream work cannot start until the decision resolves or is explicitly waived.
-- Requirements discussion is an interactive task owned by the system-design role. It may begin immediately after the Leader creates the Feature and is a valid Smart Follow target.
-- After Specification Revision v1, required numeric, UI, engineering, and QA reviews may run in parallel. The integration task is a fan-in that waits for every required review or explicit waiver.
-- The system-design role owns specification integration and produces the baselined specification after resolving findings and user decisions.
-- UI Design is a versioned artifact and must receive system-design, engineering, and QA review before user approval. The UI owner integrates findings into the revision presented to the user.
-- Art asset production is created only after the user approves a UI Design Baseline. Every Asset Bundle records the design revision that authorized it.
-- Asset acceptance is distinct from final UI acceptance. Asset acceptance validates completeness and production specifications before program integration; final UI acceptance validates the behavior and appearance in a concrete Build.
-- Feature logic that does not depend on UI assets may develop in parallel after the specification is baselined. UI integration remains blocked until required design and Asset Bundle revisions are accepted.
-- QA uses a persistent Test Campaign across Builds. Finding a bug does not complete the QA task; it creates a Defect and moves the campaign into a fixes/regression loop.
-- A Defect records expected behavior, actual behavior, reproduction steps, evidence, severity, affected Feature and Build, assignee, Debug task, fix Build, verification history, and reopen history.
-- QA owns Defect reporting, regression verification, closure, and reopening. The Leader owns triage and assignment. A programmer may mark a fix ready for QA but cannot close the Defect that they fixed.
-- A failed test or acceptance creates a linked Defect and targeted Debug task rather than rewriting an already accepted historical task. Fixes produce new artifacts or Builds.
-- A fix invalidates only acceptance gates listed as affected. Unrelated accepted gates remain valid unless impact analysis says otherwise.
-- Feature completion requires QA pass, system-design acceptance, conditional numeric acceptance, conditional UI Design approval and Asset Bundle/final UI acceptance, no open blocking Defects, and no unresolved blocking Decision Requests.
-- Completion and gate rules are enforced by backend workflow policy. Leader prompts may propose actions but cannot bypass required server-side transitions.
-- Member CLI processes may remain open while the Team Run is active. Process persistence itself is not the hard contract; the application must retain a controlled channel that can route a task trigger to the correct member.
-- The first runtime path uses a managed terminal or a Tool-native structured protocol. The application does not use a detached, write-only external terminal as the Team control channel.
-- Each member receives temporary TaskBoard MCP configuration scoped to its Team Run and Member Slot. The MCP exposes role-authorized task, review, decision, artifact, Defect, and status actions.
-- Task assignment is push-driven. The Dispatcher sends a short instruction to the assigned member, and the member reads authoritative task data through MCP. Members do not poll or atomically claim a shared queue.
-- Important workflow state comes from structured MCP actions and backend transitions rather than terminal-output heuristics. Terminal or Tool event streams remain useful for conversation display, runtime health, and permissions.
-- Runtime states include starting, idle, running, waiting for approval, blocked, crashed, stopping, and stopped. Runtime state is separate from Task and Feature state.
-- The application stores Feature workflow data in app-owned SQLite. Tool-native Session files remain owned by the Tool and are represented only by session links used for Resume and traceability.
-- Project deliverables created by members are work products, not Hub Managed Files. Hub Apply, Sync, Disable, Migration, and writeback actions retain their existing ownership and Preview boundaries.
-- The first vertical slice serializes project-writing work or permits only one writer. Parallel read-only review is allowed. Per-member worktree/branch isolation is introduced after the core workflow is proven.
-- Smart Follow automatically navigates only when a user-triggered path has one clear interactive successor and the user has no protected draft, modal, selection, or pinned Session.
-- Parallel task starts, background progress, normal completions, and tool output never cause repeated automatic navigation. They update the board, activity feed, badges, and notifications.
-- Attention items are classified separately from task state. User decisions, permission approvals, destructive conflicts, crashes, deadlocks, and review blockers remain visible until resolved.
-- The Feature Run workspace includes collaboration, task graph, acceptance matrix, activity, and artifact views. The collaboration view keeps the current member Session central and shows the active task context.
-- The first version uses the fixed `game_feature_delivery_v1` workflow. A generic workflow editor, arbitrary custom state machine, and free-form DAG authoring are deferred.
-- The initial role names in the reference flow are provisional workflow participants rather than a finalized role catalog. Role identity, prompt content, multiplicity, required capabilities, and whether UI design and art production are separate roles will be settled in the follow-up role design discussion.
+### Team 模式的信息架构
 
-## Testing Decisions
+Team 模式首版包含两个一级入口：
 
-- Tests should verify user-visible workflow outcomes and allowed state transitions, not private database helper calls or model prompt wording.
-- A deterministic fake member runtime should be the primary test double for task dispatch, member idle/running transitions, task submission, blocking, crashes, permissions, decisions, Defects, and retries.
-- State-machine tests should cover Feature, Task, Review, Decision Request, Acceptance Gate, Test Campaign, and Defect lifecycles independently and in composition.
-- Dependency tests should cover serial tasks, parallel fan-out reviews, fan-in integration, conditional branches, explicit waiver, stale artifact inputs, blocked predecessors, cancellation, and reassignment.
-- Permission tests should prove that only the Leader or human override can assign or reassign tasks and that members cannot update another member's task, close their own Defect fix, or bypass required gates.
-- Session tests should cover continuing related tasks in one Member Session, rotating for fresh context, preserving old Session links, crash recovery, Resume where supported, and explicit interrupted state where recovery is unavailable.
-- Dispatch tests should prove that an assigned task reaches the correct idle member, never reaches an unassigned or busy member, and is not delivered twice after retry or application restart.
-- Artifact tests should cover revision lineage, Baseline creation, consumer version binding, stale-input detection, superseded revisions, and preserving prior accepted artifacts.
-- Review tests should cover independent findings, required-role fan-in, artifact-owner integration, changes requested, resolved findings, and explicit waiver.
-- Decision tests should cover structured options, blocking scope, user choice, changed decision impact, unresolved decision completion blocking, and Smart Follow to user-facing work.
-- UI workflow tests should cover design revision, required reviews, user approval before asset production, Asset Bundle linkage, asset acceptance, program integration dependency, and final UI acceptance against a Build.
-- QA tests should cover Test Campaign persistence across Builds, Defect reporting, Leader triage, Debug assignment, programmer fix submission, routing back to the original QA member, closure, reopening, and repeated regression.
-- Acceptance tests should cover system-design acceptance, mandatory QA pass, conditional numeric and UI gates, affected-gate reopening after a fix, waiver auditing, and deterministic Feature completion.
-- Smart Follow UI tests should cover automatic navigation for the first interactive requirements task, protecting drafts and pinned Sessions, parallel-start suppression, Attention Inbox behavior, “return to previous” navigation, and accurate task/member headers.
-- Persistence tests should cover application restart during requirements, review, implementation, QA, waiting for decision, waiting for permission, and active Defect repair. Runs must recover or become explicitly interrupted, never remain falsely running forever.
-- Project Group tests should prove that every Feature and Team Run remains bound to the requested `targetRootPath` and that temporary workspaces are not surfaced as Projects or Subproject Groups.
-- Ownership regression tests should prove that Team execution does not modify Tool-native Session history, silently Apply Hub resources, register ordinary work products as Hub Managed Files, or bypass writeback Preview and Conflict rules.
-- The reference end-to-end scenario is a PVP Feature that covers requirements discussion, specification reviews, a user decision, implementation, a QA-found Defect, a Debug fix, QA regression, required acceptance, and Feature completion.
-- A later end-to-end extension should enable UI and numeric conditions, verify UI Design approval before assets, verify Asset Bundle integration, and require conditional UI and numeric acceptance.
-- Existing Project Group UI patterns, session launch and Resume tests, background event tests, process lifecycle tests, and Hub ownership/conflict tests should be reused as prior-art seams wherever their observable contracts match.
-- At least one real Windows acceptance run with the first supported Tool is required after fake-runtime tests pass. The run must keep two member CLIs open, assign multiple tasks to the same sessions, route one user decision, and complete one QA/Debug loop.
+- Team项目：查看、新建、进入、归档 TeamProject。
+- RoleHub：管理可复用 RoleProfile，并在同一界面配置角色专业提示词、默认 CLI/Tool 和默认模型。
 
-## Out of Scope
+TeamProject 使用全页工作台，不塞入现有项目侧 Hub 的右侧 side-panel。当前建议的详情视图是：
 
-- A generic visual workflow editor or arbitrary user-authored state-machine language.
-- Multiple users collaborating remotely or authentication/authorization for a remote SaaS deployment.
-- Cross-Project or cross-Project-Group Team Runs.
-- Automatically turning temporary Team workspaces into Projects or Subproject Groups.
-- Full feature parity with AionUi Team Mode, including unrestricted peer-to-peer chat, dynamic autonomous roster changes, or multi-backend equality in the first version.
-- Member self-claim from a shared pending queue.
-- Multiple simultaneous active tasks in one Member Session.
-- Parallel writes by multiple members to one checkout in the first vertical slice.
-- Complete per-member worktree creation, merge automation, and conflict resolution in the first vertical slice.
-- Finalizing the complete member-role catalog, role prompts, role multiplicity, and role-specific Tool preferences in this PRD revision.
-- Automatically generating every art asset through a built-in image-generation provider in the first vertical slice; the workflow still creates, versions, reviews, and accepts Asset Bundle deliverables.
-- Treating workflow artifacts as a new Hub or Center Library.
-- Replacing AgentHub, SkillHub, McpHub, HookHub, PluginHub, or CliHub ownership and adapter responsibilities.
-- Writing, deleting, or rewriting Tool-native Session history beyond Tool-supported launch and Resume actions.
-- Global cost accounting, token-budget optimization, billing, or organization-level capacity planning.
-- Fully normalized structured chat rendering for every Tool before the first Team workflow is usable; a Tool-specific managed terminal or structured runtime may ship first.
+- 工作台：成员、当前长期会话、当前任务和 Attention。
+- Feature：功能列表、阶段、依赖和进度。
+- TaskBoard：中央任务池和 Task Graph。
+- 产物与决策：Artifact Revision、Review Finding、Decision Request。
+- 缺陷与验收：Test Campaign、Defect、回归和 Acceptance Gate。
 
-## Further Notes
+这些精确标签和合并方式是 proposed；独立 Team 模式、RoleHub 一级入口和全页工作台是当前选定方向。
 
-### Delivery plan
+### Team 创建流程
 
-1. **Contract and role design**: publish this PRD, settle the initial member-role catalog, define the responsibility/approval matrix, and split implementation into local issues.
-2. **Member dispatch channel POC**: for one Tool, keep two member CLIs open, inject TaskBoard MCP, automatically route assigned tasks to the correct member, receive structured submission, and reuse each member Session for a second task.
-3. **Backend foundation**: add app-owned persistence, workflow policy, Task Graph, Artifact Revision, Review, Decision Request, Acceptance Gate, Test Campaign, Defect, event publication, and a fake runtime adapter.
-4. **First vertical slice**: run Leader, system-design, programmer, and QA through requirements, parallel review, user decision, implementation, QA Defect, Debug, regression, acceptance, and completion.
-5. **Conditional disciplines**: add numeric review/acceptance and the UI Design review, user approval, Asset Bundle production/acceptance, integration, and final UI acceptance chain.
-6. **Reliability and isolation**: add restart reconciliation, permission routing, stale-input impact handling, cancellation, worktree isolation, cleanup confirmation, and real Windows end-to-end coverage.
-7. **Expansion**: add more Tool runtime adapters, reusable Team Blueprints, configurable workflow templates, dynamic roster changes where safe, and global Team Run observation.
+~~~text
+切换到 Team项目管理
+→ 新建 TeamProject
+→ 选择现有 Project Group
+→ 从 RoleHub 选择 RoleProfile
+→ 校验每个角色的 CLI/Tool、模型和本机可用性
+→ 创建 Team roster、MemberSlot 和初始 MemberSession
+→ 进入 TeamProject 工作台
+~~~
 
-The member dispatch POC is deliberately narrow. It does not need to solve all runtime normalization: success means the application can keep member CLIs open, retain an input channel, route a Leader-assigned task to the correct member, receive TaskBoard MCP state, and repeat the cycle in the same Session.
+Team 组建后，用户主要向 Leader 提出 Feature 目标。Leader 负责创建 Feature、拆解任务、设置依赖、指定具体成员并推进门禁。
 
-### Role design topics for the next discussion
+初始 Team 由用户显式选择 RoleProfile。TeamProject 在 setup/draft 阶段只强制恰好一个 Leader，可以暂时保存不完整 roster；任何 game_feature_delivery_v1 Feature 离开 planning 前，必须再次校验系统策划、程序员和 QA，并按 Feature scope 校验数值策划与 UI/UX。若缺少任何必需角色，系统不能静默跳过专业评审或让其他角色代替；Feature 必须保持 planning/blocked，并通过 Attention 请求用户补充成员或明确缩小 Feature 范围。是否默认组建全部六个角色、是否允许缺员状态下补员，以及补员后如何创建初始 Session，见 D-03。
 
-- Which roles are mandatory in every game Feature and which are conditional.
-- Whether `Leader` is only a dispatcher or also owns product/production decisions.
-- Whether `系统策划` owns all requirements or whether product, combat, system, economy, and content design should become separate role families.
-- Whether `UI` combines interaction design, visual design, and art asset production or should split into `UX/UI设计` and `美术资产`.
-- Whether `程序` is one role in the first version or should split into client, server, tools, technical design, and code review roles.
-- Whether `QA` owns only execution and regression or also test-plan review, release signoff, and quality-risk escalation.
-- Whether a Feature can have several Member Slots for one role and, if so, whether the Leader must still assign a concrete slot.
-- Which roles may submit a Decision Request, create a Defect, request a new task, waive a review, or accept an artifact.
-- Which role combinations are required for specification, UI Design, Asset Bundle, numeric configuration, Build, and final Feature acceptance.
-- What role prompt and Tool/AgentHub resources belong in the initial Team Blueprint.
+## Role Model
 
-The first role discussion should produce a responsibility matrix rather than only a list of names. For every stage and artifact, the matrix should identify the owner, required reviewers, final approver, optional advisors, and the user-interaction policy.
+### 初始角色目录
+
+首版游戏 Feature Delivery 使用六个互相独立的 canonical RoleType：
+
+| RoleType | 核心职责 | 参与规则 |
+| --- | --- | --- |
+| Leader | 创建 Feature，拆解、分派、改派和推进任务；协调评审、决策、缺陷和验收；不替代专业角色拍板 | 每个 Team 恰好一个 |
+| 系统策划 | 与用户讨论需求；拥有策划案/规则规格；整合跨角色评审；完成功能体验验收 | 交付型 Feature 必需 |
+| 数值策划 | 专注单个系统与全局的数值体验、模型、公式、曲线、假设和验证 | 角色独立；只有涉及数值体验时才分配任务并启用数值门禁 |
+| UI/UX | 完成交互与视觉设计、整合评审、提交用户拍板；设计获批后继续生成或制作对应 Asset Bundle；完成最终 UI 验收 | 涉及界面时参与 |
+| 程序员 | 负责客户端、服务器、编辑器或工具链实现和 Debug；任务用 client、server、full-stack 等 scope 表达，不拆固定客户端/服务器角色 | 交付型 Feature 必需 |
+| QA | 早期静态评审、测试策略、测试执行、Defect 报告、回归、关闭或重开 Defect、发布质量判断 | 每个交付型 Feature 必需 |
+
+本轮明确不增加独立的“美术资产”角色。UI/UX 在设计经用户拍板后继续负责资产产出、版本关联、完整性检查和设计一致性验收。
+
+数值策划也不与系统策划合并。即使某个 Feature 不需要数值任务，RoleType 和专业边界仍然存在，只是 Leader 不创建对应任务，也不启用数值验收门禁。
+
+### RoleHub
+
+用户在 RoleHub 中应能完成以下配置：
+
+- 角色名称与 canonical RoleType。
+- 专业提示词。
+- 默认 CLI/Tool。
+- 默认模型。
+- 角色说明、默认 Session policy 和可见能力摘要。
+
+RoleHub 是 Team 的组装入口，不把 RoleProfile 自动 Apply 到项目目录。TaskBoard MCP 也是 Team runtime 的临时依赖，不应伪装为项目侧 McpHub Binding。
+
+RoleHub、AgentHub、CliHub 的底层真源边界尚未定案。当前推荐：
+
+- AgentHub Center Library 中的 Truth File 继续作为专业提示词的唯一内容真源；AgentHubAgent.projection.body 只是由 Truth File 解析出的通用视图。
+- CliHub/Tool adapter 继续拥有 CLI 命令、本机 availability 和 Tool 差异。
+- RoleProfile 保存 canonical RoleType、团队职责/权限、agentHubAgentId、默认 toolId、默认 modelId 和 Session policy。
+- RoleHub 页面可以内嵌创建或编辑关联的 AgentHub 提示词，但保存必须通过 AgentHub service 写回对应 Truth File，再重新解析 Projection，不维护第二份可编辑副本。
+- 删除或更新被 RoleProfile 引用的 AgentHub 资源时，AgentHub 的 Preview/Impact 必须展示受影响的 RoleProfile、TeamProject 和有效配置版本。
+
+这能满足“在 RoleHub 一处配置 CLI、提示词、模型”的用户体验，同时避免 RoleHub、AgentHub、CliHub 各自保存一份互相漂移的数据。该建议必须在 Open Decision D-01 中确认后才能成为实现合同。
+
+### 模型如何扮演不同角色
+
+六个角色不要求六套基础模型权重。成员行为由四层上下文共同决定：
+
+1. 专业角色提示词：系统策划、数值策划、UI/UX、程序员、QA 等专业身份、关注点和交付物。
+2. Team runtime 协作协议：Leader/Member 的通用行为、任务读取、提交、等待和汇报规则。
+3. TeamProject/Feature 上下文：项目目标、已接受决策、当前 Baseline、相关产物和其他成员。
+4. 当前 Task Packet：任务 ID、责任人、依赖、输入版本、验收标准和允许的结构化动作。
+
+Prompt 负责让模型理解角色，但不能单独承担权限和流程正确性。TaskBoard MCP 与后端 workflow policy 必须根据 RoleType、MemberSlot 和当前任务强制限制可执行动作。
+
+## Task and Session Model
+
+### Leader 指派制
+
+中央 TaskBoard 是唯一任务真源。成员自己的 taskBoard 只是按 assignee 过滤的“我的任务”视图，不是独立数据库。
+
+- 只有 Leader 能创建可执行任务、设置或修改 assignee、改派、取消和建立依赖。
+- 普通成员不能自行认领公共任务，也不能修改任务归属。
+- 成员可以读取自己的任务，开始、阻塞、提交或请求变更，并提交 Review Finding、Decision Request、Artifact 或允许的 Defect 动作。
+- QA 发现问题时创建 Defect；Leader 负责 triage，并创建、指派关联 Debug 任务。
+- 程序员提交修复和新 Build 后只能标记 ready-for-QA，不能关闭自己修复的 Defect。
+- 原 QA MemberSession 收到回归任务，决定关闭或重开 Defect。
+- 如未来需要人工灾难恢复，应设计单独、带审计的 break-glass 机制，不能把日常分派权直接开放给所有成员。
+
+任务只有在以下条件同时成立时才可 Dispatch：
+
+- 已指定具体 MemberSlot。
+- 所有前置 Task 或 Gate 已完成并接受。
+- 分配成员满足 required RoleType/capability。
+- 分配成员当前可接收任务。
+- 没有 Feature 级 blocker 或写入锁冲突。
+
+### 长期逻辑会话
+
+MemberSlot 和 MemberSession 属于 TeamProject，不属于单个 Task，也不随每个 Feature 临时重建。
+
+- Team 创建时为每个已选成员创建初始逻辑 MemberSession，并尽可能绑定对应 Tool-native Session ID。
+- 同一 Feature 内的相关任务默认继续该成员当前 Session generation。
+- 跨到无关 Feature、上下文明显污染或用户/Leader 明确要求 fresh context 时，创建新的 generation。
+- Session Rotation 保留旧 Session 的只读引用和任务关联，不破坏性清空或重写 Tool-native 历史。
+- Task、Artifact、Decision、Defect 和 Acceptance 等权威状态存放在应用 SQLite，不依赖模型上下文记忆。
+- Session Index 继续是 Tool 原生历史的只读索引；Team 模块只保存 Resume 和追溯所需的链接。
+
+成员 OS 进程不必因为一次任务完成而退出，也不必被强制永久常驻。真正的合同是逻辑会话连续、可恢复，并且应用拥有可控的投递通道：
+
+- 进程保持 warm 可以减少下一次任务启动延迟。
+- 永久常驻会增加内存、窗口、僵死进程、升级和应用重启后输入通道重连问题。
+- 进程退出或崩溃后，只要 Tool 支持 Resume，应用应使用 nativeSessionId 恢复同一逻辑 MemberSession。
+- 首版应选择受控 Tool protocol 或 managed runtime，不把 detached、write-only 外部终端当作权威调度通道。
+
+### TaskBoard MCP
+
+TaskBoard MCP 用于成员会话与中央工作流之间的结构化交互：
+
+- Leader 创建、分派、改派和查看 Team 状态。
+- 成员读取自己的 Task Packet，提交状态、产物、评审、决策请求和 Defect 动作。
+- 后端使用 mailbox/event/scheduler 唤醒正确 MemberSession。
+- MCP 权限按 TeamProject、MemberSlot、RoleType 和 Task 作用域过滤。
+- 重要状态来自 MCP 动作和后端状态机，不从终端文本猜测。
+
+用户与当前成员聊天可以走应用的会话 API；成员之间不需要首版自由 peer-to-peer chat。跨成员协作优先通过 Leader、Task、Review、Decision 和 Artifact 形成可追溯记录。
+
+首版运行时主链路如下：
+
+~~~mermaid
+sequenceDiagram
+    participant U as 用户
+    participant L as Leader Session
+    participant W as Workflow API
+    participant D as Dispatcher
+    participant R as TeamRuntimeAdapter
+    participant M as Member Session
+    participant S as SQLite / Event Store
+
+    U->>L: 提出 Feature 或处理 Decision
+    L->>W: 创建并指派 Task
+    W->>S: 校验权限、依赖并持久化
+    W->>D: 发布 dispatchable event
+    D->>R: 唤醒指定 MemberSlot
+    R->>M: Resume Session + Task trigger
+    M->>W: 通过 TaskBoard MCP 读取和提交
+    W->>S: 原子更新 Task / Artifact / Defect
+    W-->>U: 会话事件、TaskBoard、Attention
+~~~
+
+## Feature Delivery Workflow
+
+首版使用固定 game_feature_delivery_v1，不先建设通用 DAG 编辑器。
+
+### PVP 参考流程
+
+1. 用户在 Leader 会话提出“完成一个 PVP 功能”。
+2. Leader 在当前 TeamProject 中创建 Feature，并创建首个“需求讨论和定稿”任务，指派给系统策划。
+3. 网页 Smart Follow 到系统策划的长期会话；用户与系统策划共同形成 Specification Revision v1，其中包含必要的界面方向。
+4. Leader 创建并行评审任务，分别指派给数值策划、UI/UX、程序员和 QA。没有数值范围时不创建数值任务。
+5. 系统策划整合 Review Finding；需要取舍的内容形成结构化 Decision Request 交给用户决定；完成后发布新的 Revision 和 Baseline。
+6. 涉及 UI 时，UI/UX 基于 Baseline 产出 UI Design。系统策划、程序员和 QA 分别从规则一致性、实现可行性和可测试性角度评审，UI/UX 整合后提交用户拍板。
+7. 用户批准 UI Design 后，UI/UX 才生成或制作 Asset Bundle。每个 Asset Bundle 必须绑定批准它的 UI Design Revision。
+8. Leader 创建程序开发任务。非 UI 逻辑可在 Baseline 后并行；UI 集成必须等待所需设计和资产被接受。
+9. 程序员提交具体 Build、commit、patch 或其他实现产物，不能只把任务标记完成。
+10. QA 对具体 Build 执行同一个 Test Campaign。发现问题后创建 Defect，由 Leader 创建并分配 Debug 任务。
+11. 程序员提交修复 Build，任务回到原 QA MemberSession 回归；QA 关闭或重开 Defect，形成可重复的 QA ↔ 程序往返。
+12. 所有阻塞 Defect 关闭后进入验收：QA pass 必需；系统策划完成功能验收；有数值范围时数值策划验收；有 UI 范围时 UI/UX 完成设计、资产和最终实现验收。
+13. 任一验收失败时保留历史记录，由 Leader 创建关联 Defect 和新的 Debug 任务；只重新打开受影响的 Gate。
+14. 所有必需 Gate 通过、没有阻塞 Defect、没有未决阻塞 Decision Request 后，Feature 才能完成。
+
+### Artifact 与 Gate
+
+Specification、UI Design、Asset Bundle、数值配置、Build、Test Report、Patch、Commit 等都使用 Artifact Revision：
+
+- 下游任务绑定精确 Revision，不依赖可变的“最新版本”。
+- 产物 owner 负责整合评审并发布新 Revision；评审者提交 Finding，不并发改写同一真源。
+- 新 Revision 使下游输入失效时，系统标记 consumer stale，并要求 impact resolution。
+- Submitted 与 Accepted 是不同状态。
+- Feature、Task、Review、Decision Request、Defect、Test Campaign 和 Acceptance Gate 使用各自生命周期，不用一个通用 waiting/debug 状态承载所有含义。
+
+## User-visible Requirements
+
+1. 用户可以在 AI项目管理 与 Team项目管理 间显式切换，并保留两个模式各自的当前位置。
+2. 用户可以用既有 Project Group 创建 TeamProject，而不会得到重复的 Project 或目录记录。
+3. 用户可以在 RoleHub 一处看到并配置角色的提示词、默认 CLI/Tool 和模型。
+4. Team 保存为 draft 前必须校验恰好一个 Leader，以及所选 Tool/模型的支持和本机 availability；Feature 离开 planning 前必须校验该 workflow 和 Feature scope 所需的全部角色。
+5. Team 创建后，每个成员拥有可识别、可继续、可轮换的长期逻辑会话。
+6. 用户向 Leader提出 Feature 后，Leader 创建 Task Graph 并为每个可执行 Task 标记具体 assignee。
+7. 普通成员不能 claim、assign 或 reassign 任务。
+8. 前置 Task 或 Gate 未接受时，后置任务不能 Dispatch。
+9. 首个需要用户参与的交互 Task 可以自动切换到对应成员；后台任务不能反复抢占焦点。
+10. 自动切换不得丢失草稿、关闭 modal、破坏 selection 或覆盖用户 pin 的会话。
+11. Attention Inbox 持久展示用户决策、权限、Crash、Blocker 和待拍板事项。
+12. 数值任务和数值验收按 Feature 范围条件启用，但数值策划始终保持独立专业角色。
+13. UI Design 必须经过专业评审和用户拍板，之后 UI/UX 才能生成或制作资产。
+14. QA Defect 必须经过 Leader triage、程序 Debug 和原 QA 回归，程序员不能自关 Defect。
+15. Feature 完成必须由后端门禁确定，Leader Prompt 不能绕过必需验收。
+16. 应用重启后，TeamProject、Feature、Task、MemberSession 链接和等待中的 Attention 可以恢复，或显式进入 interrupted，不能假装仍在运行。
+17. Team execution 不得静默 Apply Hub 资源、重写 Tool-native Session 历史或绕过项目写回的 Preview、Impact、Backup、Conflict、Drift 和 Unmanaged File 边界。
+
+## Domain Model
+
+~~~mermaid
+flowchart TD
+    P["Project"] --> PG["Project Group"]
+    PG --> TP["TeamProject"]
+    RP["RoleProfile"] --> MS["MemberSlot"]
+    TP --> MS
+    MS --> SES["MemberSession generations"]
+    TP --> F["Feature"]
+    F --> T["Task Graph"]
+    T --> A["Task Attempt"]
+    F --> AR["Artifact Revision"]
+    F --> R["Review Finding"]
+    F --> DQ["Decision Request"]
+    F --> DF["Defect / Test Campaign"]
+    F --> AG["Acceptance Gate"]
+    MS --> A
+~~~
+
+核心实体：
+
+- TeamProject：名称、Project Group identity 引用、状态、roster、创建/归档信息。
+- RoleType：六个 canonical 角色及稳定的 workflow capability。
+- RoleProfile：RoleHub 中的可复用配置；具体真源结构待 D-01 决定。
+- MemberSlot：TeamProject 中一个具体成员实例，绑定 RoleProfile 和 effective runtime config。
+- MemberSession：MemberSlot 的逻辑会话 generation、nativeSessionId、runtime state 和恢复信息。
+- Feature：一个交付目标及其阶段、完成规则、活动历史。
+- Task / TaskAttempt：计划与每次具体执行，记录 assignee、输入版本、Session、结果和 retry lineage。
+- ArtifactRevision、ReviewFinding、DecisionRequest、TestCampaign、Defect、AcceptanceGate：结构化交付与门禁记录。
+
+## Architecture Direction
+
+### 架构驱动与硬约束
+
+- 本地优先：首版运行在本机 Windows、Node/TypeScript、SQLite 和本地 CLI/Tool 环境中，不依赖远程 SaaS。
+- 单一目录真源：TeamProject 必须引用现有 Project Group，不能复制 Project、targetRootPath 或 Tool availability。
+- 所有权隔离：应用拥有 Team workflow 数据，但不拥有或改写 Tool-native Session 历史。
+- 会话连续：成员身份和逻辑 Session 跨相关任务持续，进程退出或应用重启后仍需可恢复或显式 interrupted。
+- 确定性治理：Leader 指派、依赖、角色权限和验收 Gate 必须由后端强制，而不是依赖 Prompt 自觉。
+- 渐进式 Tool 支持：首版只验证一个受控 TeamRuntimeAdapter，不能把现有 launch/resume terminal 能力等同于 Team runtime 能力。
+- 写入安全：在并行写策略明确前，不允许多个成员无保护地写同一 checkout。
+
+### 方案比较
+
+| 方案 | 说明 | 结论 |
+| --- | --- | --- |
+| Project Group 内增加 Team 按钮 | 对现有 UI 改动最小，但 TeamProject、RoleHub、多个 Feature、长期会话和验收会被压回单个项目详情操作区 | 不作为主入口 |
+| 同一应用增加 Team项目管理 工作模式 | 共享现有 Project/Tool/Hub 真源，同时让 Team 拥有完整信息架构和全页工作台 | 当前选定方向 |
+| 独立第二个应用或第二套后端 | 边界最硬，但会复制 Project、Tool、Hub、Session Index、SQLite 和本地扫描逻辑 | 首版不采用 |
+
+当前 proposed 的前端状态边界是将工作模式置于既有 AppView 之上：
+
+~~~text
+WorkspaceMode
+├─ ai-project
+│  └─ home / skillhub / agenthub / mcphub / hookhub / pluginhub / clihub
+└─ team-project
+   └─ team-list / rolehub / team-workspace
+~~~
+
+这样可以保留现有 AI项目管理 顶栏和 Hub 顺序，不把 RoleHub 强行塞进已有 Hub 顶栏，也能让两个模式分别保存导航历史。
+
+### 持久化、迁移与回滚
+
+- Team 能力使用新增 SQLite 表和独立 API，不重定义现有 Project、sessions 或 Hub Binding 表。
+- TeamProject 只保存 Project Group identity 的稳定引用；目录移动、Project Group 失效或 Project 删除必须经过 impact 检查。
+- 首版可放在 feature flag 后；关闭 Team 模式不应影响 AI项目管理。
+- 数据迁移应为 additive。若 runtime POC 失败，可以隐藏 Team 入口并保留/导出 app-owned Team 数据，不改写 Tool-native 会话。
+- 删除或归档 TeamProject 不自动删除 Project、Hub 资源、Tool-native Session、失败产物或工作区；清理需要单独 Preview。
+
+## Quality and Testing Decisions
+
+- 使用 deterministic fake member runtime 验证 Task Dispatch、Member 状态、提交、阻塞、Crash、权限、Decision、Defect 和 retry。
+- 状态机测试分别覆盖 Feature、Task、Review、Decision Request、Test Campaign、Defect 和 Acceptance Gate，再覆盖组合流程。
+- 权限测试必须证明普通成员无法 claim、assign、reassign、更新他人任务或绕过 Gate。
+- 依赖测试覆盖串行、并行 fan-out、fan-in、条件分支、waiver、stale input、取消和改派。
+- Session 测试覆盖初始创建、同 Session 第二次任务、fresh-context rotation、旧 generation 保留、Crash、Resume 和应用重启。
+- UI 测试覆盖工作模式切换、导航状态保留、Team 创建、RoleHub、Smart Follow、草稿保护、pin、Attention 和全页工作台。
+- QA 测试覆盖 Test Campaign 跨 Build 保留、Defect 创建、Leader Debug 分派、程序修复、原 QA 回归、关闭、重开和再次修复。
+- Ownership 回归必须证明 Team 不修改 Session Index 真源，不静默 Apply Hub，不把普通工作产物注册为 Hub Managed File，不绕过 Preview/Conflict。
+- PVP 端到端场景覆盖需求讨论、并行评审、用户决策、UI 拍板和资产、程序实现、QA Defect、Debug、回归、条件验收和完成。
+- Fake runtime 通过后，必须在 Windows 上对首个支持 Tool 做真实验收。
+
+高优先级质量场景：
+
+| 场景 | 触发与环境 | 系统响应 | 可判定结果 |
+| --- | --- | --- | --- |
+| Q-01 应用重启恢复 | 本地 Windows；一个 Attempt 运行、一个 Task 已排队时重启应用 | reconciliation 读取 SQLite 与 Tool runtime，恢复 native Session 或标记 interrupted，再重新计算 dispatchable | 每个 Task 最多产生一个有效 Attempt；重启前后 nativeSessionId 关联不丢失；一个 reconciliation cycle 后不存在无 owner 的 running 状态 |
+| Q-02 并行评审与写入隔离 | 两个只读评审可执行，同时一个写 Task 等待同一 Project Group checkout | 评审并行；写 Task 服从 D-07 选定的 writer policy | 若采用 single-writer，则任一时刻该 Project Group 的 active write Attempt 数不超过 1；未满足依赖的 Task dispatch 次数为 0 |
+| Q-03 RoleProfile 升级 | 活跃 Team 使用旧版本时发布新 RoleProfile | 按 D-05 的版本策略保持 effective config 或请求显式升级 | 在用户执行升级前，当前 MemberSession 的 prompt/tool/model 组合不静默改变；升级事件和新 generation 可追溯 |
+| Q-04 UI 设计变更 | 已有 UI Design、Asset Bundle 和实现输入后发布新 Design Revision | 计算 impact，并把受影响 consumer 标记 stale | 所有引用旧设计的未完成 Asset/Integration/Gate 都有明确 stale 或 unaffected 结果，不存在仍被误判 accepted 的旧输入 |
+| Q-05 Defect 权限闭环 | QA 对具体 Build 报告 Defect | Leader triage/创建 Debug，程序员提交修复，原 QA 回归 | QA 不获得 Debug assignee 修改权；程序员关闭 Defect 的请求被拒绝；回归 Task 的 assignee 与原 QA MemberSlot 一致 |
+| Q-06 工作模式切换 | 用户在有会话草稿、选中 Feature 和展开面板时切换模式再返回 | 分别保存 AI/Team 导航状态和未发送草稿 | 返回后 Project/TeamProject/Feature/MemberSession 选择与草稿逐项一致，后台任务未抢占焦点 |
+
+## Delivery Plan
+
+这里是成熟度与纵向交付顺序，不是可直接领取的 issue 列表。在 PRD 进入 ready-for-agent 后，仍需按每条可观察切片拆分本地 issue。
+
+1. 产品与领域决策：确认 D-01 至 D-05、D-07、D-08；为 D-06 选择首个 POC candidate，但不在实验证据前接受 runtime 架构。
+2. Runtime Spike：对首选 Tool 做有时间盒的受控 POC；通过判定阈值后接受 D-06，失败则记录证据并切换一个明确 fallback。
+3. 第一条端到端切片：用 fake runtime 贯通 RoleProfile 选择、TeamProject 创建、Project Group 引用、MemberSlot/初始 MemberSession、用户向 Leader 提 Feature、Leader 分派需求 Task、系统策划提交第一版 Artifact，以及工作台/TaskBoard/活动事件的可见结果。
+4. 评审与决策垂直切片：并行 Review、fan-in、Decision Request、用户选择和 Specification Baseline 全链路可观察。
+5. 实现与 QA 垂直切片：程序提交 Build，QA 报告 Defect，Leader 分派 Debug，程序修复，原 QA 回归并通过必需 Gate。
+6. 条件专业垂直切片：加入数值范围/验收，以及 UI Design 评审、用户拍板、UI/UX Asset Bundle、集成和最终 UI 验收。
+7. 可靠性切片：逐项加入重启 reconciliation、Attention、stale impact、取消、D-07 写策略、清理 Preview 和真实 Windows E2E。
+8. 后续扩展：更多 Tool runtime、同角色多成员、worktree/merge queue、可复用 Team Blueprint、配置化 workflow 和全局观测。
+
+只有 D-01 至 D-08 均已接受、Runtime Spike 通过，且角色责任矩阵进入本文档或关联 accepted decision 后，PRD 才能改为 ready-for-agent。
+
+### Runtime Spike 边界与判定
+
+Runtime Spike 的成功标准不是“几个 CLI 窗口一直开着”，而是应用能识别每个 MemberSlot 的原生会话、向正确会话投递 Leader 指派任务、收到结构化结果，并在同一 Session 上重复一轮。
+
+- 当前建议的 timebox 是每个 candidate 最多 2 个工程日；正式 issue 创建时可由维护者调整。
+- 固定创建两个 MemberSlot A/B，并分别建立不同 nativeSessionId。
+- 按 A1、B1、A2、B2 顺序执行四次 Leader-assigned dispatch；A2/B2 必须分别沿用 A/B 的 nativeSessionId。
+- 错投到另一 MemberSlot 的次数必须为 0，重复创建有效 Attempt 的次数必须为 0。
+- 在四次 dispatch 中至少覆盖一次成员进程退出后 Resume，以及一次应用重启后的 reconciliation。
+- 至少一个 Task 必须从网页向指定 MemberSession 发送用户消息、显示流式或最终响应、继续一次追问，并产生一个可在 Attention 中处理后返回同一 Session 的 Decision Request；整个往返前后 nativeSessionId 必须不变并保留 trace。
+- 至少一个 Tool approval/permission 事件必须由 runtime 结构化上报到网页，不能要求用户切到外部终端才能发现。
+- 普通 Member 尝试 claim、assign 或 reassign 时必须收到结构化 permission denied，中央 Task owner 不发生变化。
+- 每次 Task submission 必须通过 TaskBoard MCP 形成结构化状态和产物引用，不能只靠终端文本判断完成。
+- 证据至少包含 MemberSlot/nativeSessionId 映射、dispatch/event trace、MCP 请求结果、重启前后 Attempt 状态和失败原因。
+- 任一关键阈值失败时，该 candidate 不得成为首版 TeamRuntimeAdapter；记录失败假设后切换 D-06 中的 fallback，不能继续用完整 UI 掩盖 runtime 缺口。
+
+## Open Decisions
+
+### 实施前阻塞
+
+| ID | 需要确认 | 选项与当前推荐 | 影响 |
+| --- | --- | --- | --- |
+| D-01 | RoleHub、AgentHub、CliHub 的真源边界 | A. RoleHub 自存 Prompt/CLI/model；B. RoleHub 做组合层，通过 agentHubAgentId 引用 AgentHub Truth File、通过 toolId 引用 Tool/CliHub（推荐）；C. RoleHub 替代 AgentHub | RoleProfile schema、编辑体验、跨 Tool 适配、删除影响与数据漂移 |
+| D-02 | TeamProject 与 Project Group 的数量关系 | A. 永久 1:1；B. 可有多个历史记录，但同一 Project Group 最多一个 active，一个 TeamProject 管多个 Feature（推荐）；C. 多个并行 active | 唯一约束、归档、写锁、跨链接和长期会话作用域 |
+| D-03 | roster 预组建与缺员补充 | Feature 启动时阻塞任何缺少的必需角色是固定规则；仍需在 A. Team 总是预组建六角色；B. 用户选择 roster，缺员时显式补充或缩小范围（推荐）；C. Leader 经用户批准后创建新成员 中选择 | 条件数值/UI 流程、会话创建、用户控制和 Feature 可启动性 |
+| D-04 | RoleType、RoleProfile、MemberSlot 与复数成员 | A. 六类角色且每类永远一个；B. schema 支持多个 Profile/Slot，MVP UI 每类一个、恰好一个 Leader；仅在没有 active Attempt，或 Feature 因 D-03 缺员仍处于 planning/blocked 时允许显式调整 roster（推荐）；C. 首版动态多成员 | assignee identity、权限、会话归属和未来扩展迁移 |
+| D-05 | 默认值、Team override 和版本升级 | A. RoleHub 修改实时影响 Team；B. Team 绑定 RoleProfileVersion/effective snapshot，允许覆盖 Tool/model，Prompt/权限升级需显式操作并 rotate Session（推荐）；C. Team 完整复制后独立编辑 | 可复现性、审计、Session 一致性和升级 UI |
+| D-06 | 首个 Tool 与受控 runtime | A. Codex app-server 类结构化 runtime POC（推荐先验证）；B. Claude structured runtime；C. 通用 PTY；运行策略还需在 on-demand Resume、managed warm process、永久常驻中选择 | 指令注入、MCP、流式事件、approval、恢复和 Windows 稳定性 |
+| D-07 | 共享 checkout 写并发 | A. Project Group 级 single-writer lease，评审并行（推荐 MVP）；B. 每成员 worktree + merge queue；C. 同 checkout 乐观并行写 | Dispatcher、写锁、冲突、失败恢复和吞吐 |
+| D-08 | 六角色责任和服务器权限矩阵 | Prompt 说明 + server capability/policy enforcement 是固定约束；仍需逐项确认各角色对 DecisionRequest、Defect、Review、Artifact、Gate、waiver、request-task 的具体权限 | Role prompt、MCP tool exposure、后端 policy 和验收 |
+
+### 进入 UI 实现前确认
+
+| ID | 需要确认 | 当前建议 |
+| --- | --- | --- |
+| D-09 | Team 工作台的精确导航和标签 | Team模式一级为 Team项目、RoleHub；TeamProject 默认工作台，并分 Feature、TaskBoard、产物与决策、缺陷与验收 |
+| D-10 | 两种模式的关联跳转 | AI 项目详情提供“打开关联 Team 项目”；TeamProject 提供“查看本地项目与普通会话” |
+| D-11 | 自动切换策略 | 默认 Smart Follow，只跟随需要用户交互的唯一后继；允许 pin、关闭自动跟随和从 Attention 手动进入 |
+
+### 可延后
+
+- 多 Tool 平权和所有 CLI 的统一会话渲染。
+- 通用 DAG 编辑器、任意 workflow 和动态自治 roster。
+- 同一 MemberSlot 同时执行多个 active Task。
+- 每成员 worktree、自动 merge 和冲突解决。
+- 远程多用户、鉴权、组织级资源和费用预算。
+- 自由 peer-to-peer 聊天。
+- 跨 Project Group TeamProject。
+- 内置统一美术生成 provider；首版只要求 UI/UX 能提交、版本化、评审和验收 Asset Bundle。
+- 完整 Team Blueprint 市场、导入和更新。
+
+## Reference Project Lessons
+
+### AionUi
+
+[AionUi](https://github.com/iOfficeAI/AionUi) 的可借鉴点是“两层角色”：
+
+- 专业 Assistant Profile 保存 rules、模型、Skill、MCP 等专业配置。
+- Team runtime 再叠加通用 lead/teammate 协作规则。
+- 每个成员拥有独立 slot 和 conversation。
+- Team 内任务和消息通过 Team MCP、mailbox 和 scheduler 传递。
+
+本项目可以复用“专业 Profile + 通用 Team 协议 + 独立会话 + MCP”的结构，但不照搬普通成员可创建任务或修改 owner 的权限。本项目坚持 Leader 指派制。
+
+### SpectrAI
+
+[SpectrAI](https://github.com/wei9966/SpectrAI) 的公开实现说明了另一种相同方向：角色由 Prompt、provider/model、独立 Session 和 MCP 权限过滤共同形成。其公开代码中的自认领式任务模型不符合本项目的 Leader 分派规则；较新的 Teams 描述也不能替代本项目自己的后端权限与状态机合同。
+
+### 综合结论
+
+“让模型扮演六个角色”本身是低到中等难度；真正需要工程验证的是：
+
+- 如何在不同 Tool 中稳定注入角色与 Team 协议。
+- 如何创建、识别、Resume 和轮换各成员原生 Session。
+- 如何从 Leader 分派自动唤醒正确成员。
+- 如何用后端权限、依赖和 Gate 防止 Prompt 越权。
+- 如何在应用重启和进程退出后恢复，不重复执行或丢失责任链。
+
+因此，首个 Runtime POC 应早于完整 UI 和通用多 Tool 抽象。
