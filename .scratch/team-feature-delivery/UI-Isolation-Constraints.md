@@ -1,6 +1,6 @@
 Status: proposed
 Related: ./PRD.md, ./UIUX.md
-Last-Updated: 2026-07-13
+Last-Updated: 2026-07-13 (v2: 第二轮讨论后更新 ISO-02-C04/C05, ISO-04-C01/C02/P01/P02, ISO-07-C05, 附录 A)
 
 # Team 项目管理 UI/UX 隔离约束
 
@@ -592,7 +592,7 @@ Attention 不使用纯颜色传达紧急度，始终配文字和图标。
 | PRD "TeamProject 必须引用已登记的 Project Group identity"（L44-48） | Team 创建时调用既有 Project 登记能力 | **废弃**。Team 自行管理目录绑定 |
 | PRD User-visible Requirement #2（L248） | 用既有 Project Group 创建 TeamProject | **重写**。Team 创建向导选择本地目录 |
 | PRD Q-06 工作模式切换（L360） | 切换模式后草稿和导航恢复 | **废弃**。替换为 World Selector 进出后状态恢复 |
-| PRD D-01（L397） | RoleHub/AgentHub/CliHub 真源边界 | **不再适用**。RoleHub 自包含（ISO-04） |
+| PRD D-01（L397） | RoleHub/AgentHub/CliHub 真源边界 | **重新定义**为 RoleProfile prompt 真源与复用层次（ISO-04-P02）。推荐选项 B（base + specialization 分层） |
 | PRD D-10（L401） | 两种模式的关联跳转 | **废弃**。禁止跨入口深链（ISO-03-C01） |
 | UIUX.md §2.1 D-10 关联对象直达路径（L35-40） | AI 项目详情提供"打开关联 Team 项目" | **废弃** |
 | UIUX.md UX-08（L295） | AI Project Group 行提供打开关联 Team 项目 | **废弃** |
