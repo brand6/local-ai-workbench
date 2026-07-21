@@ -1847,12 +1847,56 @@ export class AppDatabase {
       return candidateSortKey(a[0]) - candidateSortKey(b[0]) || a[0].localeCompare(b[0]);
     });
 
+    const projects = this.db
+      .prepare("SELECT id, root_path, normalized_root_path, include_subdirectories FROM projects")
+      .all()
+      .map((row) => ({
+        id: String(row.id),
+        rootPath: String(row.root_path),
+        normalizedRootPath: String(row.normalized_root_path),
+        includeSubdirectories: Boolean(row.include_subdirectories)
+      }));
+
     for (const [normalizedCwd, originalCwd] of candidates) {
-      if (this.getProjectByNormalizedPath(normalizedCwd)) continue;
-      const result = this.addProject(originalCwd);
-      if (result.mergedIntoParent || result.project.normalizedRootPath === normalizedCwd) {
+      if (projects.some((project) => project.normalizedRootPath === normalizedCwd)) continue;
+
+      const parent = projects
+        .filter((project) => isStrictChildPath(project.normalizedRootPath, normalizedCwd))
+        .sort(
+          (a, b) => candidateSortKey(b.normalizedRootPath) - candidateSortKey(a.normalizedRootPath)
+        )[0];
+      if (parent) {
+        if (!parent.includeSubdirectories) {
+          this.db
+            .prepare("UPDATE projects SET include_subdirectories = 1, updated_at = ? WHERE id = ?")
+            .run(nowIso(), parent.id);
+          parent.includeSubdirectories = true;
+        }
         addedCount += 1;
+        continue;
       }
+
+      const children = projects.filter((project) => isStrictChildPath(normalizedCwd, project.normalizedRootPath));
+      const id = crypto.randomUUID();
+      const timestamp = nowIso();
+      this.db
+        .prepare(
+          `INSERT INTO projects (id, root_path, normalized_root_path, include_subdirectories, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(id, originalCwd, normalizedCwd, children.length > 0 ? 1 : 0, timestamp, timestamp);
+
+      for (const child of children) {
+        this.db.prepare("DELETE FROM projects WHERE id = ?").run(child.id);
+        projects.splice(projects.indexOf(child), 1);
+      }
+      projects.push({
+        id,
+        rootPath: originalCwd,
+        normalizedRootPath: normalizedCwd,
+        includeSubdirectories: children.length > 0
+      });
+      addedCount += 1;
     }
 
     return addedCount;

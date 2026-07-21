@@ -114,6 +114,36 @@ describe("AppDatabase", () => {
     db.close();
   });
 
+  it("loads sessions once when auto-adding several session projects", () => {
+    directory = testDir("db-auto-add-session-projects");
+    const parent = path.join(directory, "repo");
+    const firstChild = path.join(parent, "packages", "first");
+    const secondChild = path.join(parent, "packages", "second");
+    fs.mkdirSync(firstChild, { recursive: true });
+    fs.mkdirSync(secondChild, { recursive: true });
+
+    const db = new AppDatabase(directory);
+    const parentProject = db.addProject(parent).project;
+    db.upsertSession(session("codex:first", "codex", firstChild, "2026-06-02T01:00:00Z"));
+    db.upsertSession(session("codex:second", "codex", secondChild, "2026-06-02T02:00:00Z"));
+
+    const listSessions = db.listSessions.bind(db);
+    let listSessionsCalls = 0;
+    db.listSessions = () => {
+      listSessionsCalls += 1;
+      return listSessions();
+    };
+
+    const addedCount = db.addSessionProjectsForTools(["codex"]);
+    const callsDuringAutoAdd = listSessionsCalls;
+    const includeSubdirectories = db.getProject(parentProject.id)?.includeSubdirectories;
+    db.close();
+
+    expect(addedCount).toBe(2);
+    expect(callsDuringAutoAdd).toBe(1);
+    expect(includeSubdirectories).toBe(true);
+  });
+
   it("reports the data directory when the sqlite database is locked", () => {
     directory = testDir("db-locked");
     const databasePath = path.join(directory, "index.sqlite");
