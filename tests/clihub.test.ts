@@ -71,7 +71,13 @@ describe("CliHub", () => {
     ]);
     expect(clihub.clis.filter((cli) => cli.kind === "custom").map((cli) => cli.cliId)).toEqual(["deepcode", "reasonix"]);
     expect(clihub.clis.map((cli) => cli.cliId)).not.toEqual(expect.arrayContaining(["aider"]));
-    expect(clihub.clis.filter((cli) => cli.kind === "function").map((cli) => cli.cliId)).toEqual(["codegraph", "gh", "playwright", "lark-cli"]);
+    expect(clihub.clis.filter((cli) => cli.kind === "function").map((cli) => cli.cliId)).toEqual([
+      "codegraph",
+      "gh",
+      "openspec",
+      "playwright",
+      "lark-cli"
+    ]);
     expect(clihub.clis.filter((cli) => cli.kind === "dependency").map((cli) => cli.cliId)).toEqual(["git", "node", "npm"]);
     expect(allChannels.map((channel) => channel.channelId)).not.toEqual(
       expect.arrayContaining(["kimi:official-posix", "cursor:official-posix", "antigravity:official-posix"])
@@ -124,6 +130,15 @@ describe("CliHub", () => {
         })
       ])
     );
+    expect(channels("openspec")).toEqual([
+      expect.objectContaining({
+        channelId: "openspec:npm",
+        provider: "npm",
+        packageId: "@fission-ai/openspec",
+        installCommand: ["npm", "install", "-g", "@fission-ai/openspec"],
+        metadata: { docsUrl: "https://github.com/Fission-AI/OpenSpec" }
+      })
+    ]);
     expect(channels("cline")).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

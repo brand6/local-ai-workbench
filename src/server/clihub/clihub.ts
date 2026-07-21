@@ -435,6 +435,18 @@ const builtInClis: BuiltInCli[] = [
     ]
   },
   {
+    cliId: "openspec",
+    displayName: "OpenSpec",
+    kind: "function",
+    commandNames: ["openspec"],
+    channels: [
+      {
+        ...providerChannel("openspec:npm", "npm", "@fission-ai/openspec"),
+        metadata: { docsUrl: "https://github.com/Fission-AI/OpenSpec" }
+      }
+    ]
+  },
+  {
     cliId: "playwright",
     displayName: "Playwright",
     kind: "function",

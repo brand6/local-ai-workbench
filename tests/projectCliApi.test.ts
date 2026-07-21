@@ -3,7 +3,7 @@ import path from "node:path";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
-import type { CliHubCommandResult, CliHubCommandRunner } from "../src/server/clihub/clihub.js";
+import { refreshCliHubDiscovery, type CliHubCommandResult, type CliHubCommandRunner } from "../src/server/clihub/clihub.js";
 import { createHttpApp } from "../src/server/http/app.js";
 import { cleanup, testDir } from "./helpers.js";
 
@@ -233,6 +233,73 @@ describe("Project CLI API", () => {
       }
     });
     expect(runner.executed).toEqual([]);
+  });
+
+  it("lists and launches OpenSpec initialization for the selected project group", async () => {
+    directory = testDir("project-cli-openspec");
+    const openspecPath = "C:\\Users\\brand\\AppData\\Roaming\\npm\\openspec.cmd";
+    const runner = new FakeCliRunner({
+      lookups: { openspec: [openspecPath] },
+      runs: { [`${openspecPath} --version`]: { exitCode: 0, stdout: "1.6.0", stderr: "" } }
+    });
+    context = new AppContext(directory, { cliHub: { commandRunner: runner } });
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    const projectRoot = path.join(directory, "repo");
+    const childRoot = path.join(projectRoot, "packages", "app");
+    fs.mkdirSync(childRoot, { recursive: true });
+
+    const added = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: true })
+      .expect(201);
+
+    await refreshCliHubDiscovery(context.database(), "openspec", { commandRunner: runner }, { refreshProcessPath: false });
+
+    const listed = await request(app)
+      .get(`/api/projects/${added.body.project.id}/cli-actions`)
+      .query({ targetRootPath: childRoot })
+      .expect(200);
+    const openspecGroup = listed.body.groups.find((group: { cliId: string }) => group.cliId === "openspec");
+    expect(openspecGroup).toMatchObject({
+      cliId: "openspec",
+      displayName: "OpenSpec",
+      availability: { state: "available" }
+    });
+    expect(openspecGroup.commands ?? []).toEqual([]);
+    expect(openspecGroup.actions).toEqual([
+      expect.objectContaining({
+        actionId: "openspec:init",
+        cliId: "openspec",
+        label: "初始化 OpenSpec",
+        command: "openspec",
+        args: ["init"],
+        commandText: "openspec init",
+        cwd: childRoot,
+        executionMode: "terminal",
+        writesProject: true,
+        requiresConfirmation: true,
+        affectedPaths: [path.join(childRoot, "openspec"), childRoot],
+        resolvedPaths: [openspecPath]
+      })
+    ]);
+
+    const launched = await request(app)
+      .post(`/api/projects/${added.body.project.id}/cli-actions/${encodeURIComponent("openspec:init")}/execute`)
+      .send({ targetRootPath: childRoot, dryRun: true })
+      .expect(200);
+    expect(launched.body).toMatchObject({
+      actionId: "openspec:init",
+      cliId: "openspec",
+      commandText: "openspec init",
+      cwd: childRoot,
+      status: "launched",
+      launch: {
+        launched: true,
+        host: expectedProjectCliTerminalHost(),
+        command: { command: openspecPath, args: ["init"], cwd: childRoot }
+      }
+    });
+    expect(runner.executed).not.toContain("openspec init");
   });
 
   it("lists and runs built-in CodeGraph actions for the selected project group without requiring a real install", async () => {

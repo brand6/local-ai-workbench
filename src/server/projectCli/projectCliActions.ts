@@ -109,6 +109,18 @@ const projectCliActions: ProjectCliActionDefinition[] = [
     affectedSubpaths: [".codegraph"]
   },
   {
+    actionId: "openspec:init",
+    cliId: "openspec",
+    cliDisplayName: "OpenSpec",
+    label: "初始化 OpenSpec",
+    defaultCommand: "openspec",
+    args: ["init"],
+    executionMode: "terminal",
+    writesProject: true,
+    requiresConfirmation: true,
+    affectedSubpaths: ["openspec", "."]
+  },
+  {
     actionId: "playwright:add-dev-dependency",
     cliId: "playwright",
     cliDisplayName: "Playwright",

@@ -27,6 +27,8 @@ Status: ready-for-human
 
 `codegraph install` 不属于第一版 Project CLI 动作。它会写 agent MCP 配置和说明文件，更适合后续通过 McpHub/Apply 的 Preview、Binding、Managed File 模型处理。
 
+后续扩展把 OpenSpec 作为 CliHub 内置 `function` CLI，而不是 Session Tool。CliHub 通过官方 npm 包 `@fission-ai/openspec` 管理其安装和发现；Project CLI 在当前 `targetRootPath` 提供 `openspec init`。该命令包含交互式提示，会创建 `openspec/` 并按用户选择配置 AI Tool 集成文件，因此必须在可见终端运行、执行前确认，并把 `openspec/` 与当前 Project Group 根目录列为影响范围。
+
 ## User Stories
 
 1. As a local AI tool user, I want every Project Group to have a `CLI` entry, so that I can run project-scoped function CLI commands for that exact working directory.
@@ -39,6 +41,7 @@ Status: ready-for-human
 8. As a local AI tool user, I want Project CLI actions to be predefined by the app, so that the project panel does not become an arbitrary command runner.
 9. As a developer of the manager, I want Project CLI actions to stay separate from `ToolId`, Tool Adapter, Session Index, and Resume support, so that adding a function CLI does not imply project-tool support.
 10. As a developer of the manager, I want Project CLI actions to reuse Project Group targetRootPath semantics, so that root and subproject behavior remains consistent with SkillHub, AgentHub, McpHub, HookHub, and PluginHub.
+11. As a local AI tool user, I want OpenSpec listed as a function CLI with a project initialization action, so that I can install it centrally and initialize the selected Project Group with `openspec init`.
 
 ## Implementation Decisions
 
@@ -60,6 +63,8 @@ Status: ready-for-human
 - The MVP does not create a new `ToolId` for CodeGraph.
 - The MVP does not add CodeGraph Session Index, Resume, or project-tool launch support.
 - `codegraph install` is out of scope for this feature and should be handled through a future McpHub/Apply path.
+- OpenSpec is a built-in CliHub `function` CLI with the official npm package `@fission-ai/openspec`; it is not added to `ToolId`, Session Index, Resume, or project-tool launch support.
+- `openspec init` runs interactively in a visible terminal with cwd fixed to the selected `targetRootPath`; its Preview identifies `openspec/` and the Project Group root because selected AI Tool integrations can create or update tool-specific files.
 
 ## Testing Decisions
 
@@ -87,6 +92,7 @@ This feature should use the same product boundary as other project-side Hub pane
 
 ## Comments
 
+- 2026-07-21：根据反馈加入 OpenSpec：CliHub 使用官方 npm 包 `@fission-ai/openspec`，Project CLI 提供在当前 Project Group 执行的交互式 `openspec init` 初始化动作；官方当前要求 Node.js `>=20.19.0`。
 - 2026-07-01：根据 Playwright 反馈补充边界：全局 `playwright` CLI 或全局 `@playwright/test` 只表示本机命令可用，不表示当前 Project Group 已安装项目本地 dev dependency；Project CLI 的 Playwright 组提供 `npm install --save-dev @playwright/test` 受控动作，在当前 `targetRootPath` 显式写入项目依赖。
 - 2026-06-24：根据反馈调整 CodeGraph 为 CliHub 内置 `function` CLI，提供 npm 和官方 Windows PowerShell 安装渠道；Project CLI 动作直接从内置 CodeGraph 行展示，命令名仍由 CliHub 的 `commandNames` 提供。
 - 2026-06-08：根据反馈补充边界：项目 CLI 面板动态展示 AI 项目管理系统 CliHub 中已安装的 `function` / `dependency` CLI 命令，例如 `gh`、`git`、`node`；这些命令展示不等于允许任意执行，只有 registry 显式定义的项目动作才显示执行按钮。
