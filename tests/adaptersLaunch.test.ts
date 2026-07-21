@@ -262,6 +262,17 @@ describe("tool adapters and terminal launcher", () => {
     expect(host.args).toEqual(["/d", "/s", "/c", "start", "\"\"", "powershell.exe", "-NoExit", "-EncodedCommand", expect.any(String)]);
   });
 
+  it("uses cmd start when Windows Terminal is unavailable so PowerShell stays visible", () => {
+    const host = buildTerminalHost(
+      { command: "npm", args: ["install", "-g", "@fission-ai/openspec"], cwd: "E:\\repo" },
+      { platform: "win32", windowsTerminalAvailable: false }
+    );
+
+    expect(host.kind).toBe("powershell");
+    expect(host.executable).toBe("cmd.exe");
+    expect(host.args).toEqual(["/d", "/s", "/c", "start", "\"\"", "powershell.exe", "-NoExit", "-EncodedCommand", expect.any(String)]);
+  });
+
   it("targets stable Windows Terminal windows for the configured launch mode", () => {
     expect(terminalWindowTarget("new-window", { toolId: "codex", cwd: "E:\\repo" })).toBe("new");
     expect(terminalWindowTarget("per-tool", { toolId: "claude", cwd: "E:\\repo" })).toBe("aiw-tool-claude");
