@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn, type ChildProcess } from "node:child_process";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
@@ -9,8 +10,11 @@ import { cleanup } from "./helpers.js";
 
 let directory: string | null = null;
 let context: AppContext | null = null;
+let externalProcess: ChildProcess | null = null;
 
 afterEach(() => {
+  if (externalProcess?.exitCode === null) externalProcess.kill();
+  externalProcess = null;
   context?.close();
   context = null;
   if (directory) cleanup(directory);
@@ -148,6 +152,45 @@ describe("Project Services API", () => {
       .send({})
       .expect(200);
     expect(startedAgain.body).toMatchObject({ alreadyRunning: true, service: { serviceId: service.serviceId, status: "running", pid: process.pid } });
+  });
+  it.runIf(process.platform === "win32")("adopts an externally running Node package service instead of launching a duplicate", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-external-api-"));
+    const projectRoot = path.join(directory, "repo");
+    const entryPath = path.join(projectRoot, "src", "host", "main.js");
+    const preflightPath = path.join(projectRoot, "node_modules", "tsx", "dist", "preflight.cjs");
+    fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+    fs.mkdirSync(path.dirname(preflightPath), { recursive: true });
+    fs.writeFileSync(entryPath, "setInterval(() => {}, 1000);\n");
+    fs.writeFileSync(preflightPath, "");
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "external-service", scripts: { dev: "tsx src/host/main.js" } })
+    );
+    externalProcess = spawn(process.execPath, ["--require", preflightPath, "src/host/main.js"], { cwd: projectRoot, stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => {
+      externalProcess?.once("spawn", resolve);
+      externalProcess?.once("error", reject);
+    });
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "external-service");
+    expect(service).toMatchObject({ status: "stopped", pid: null });
+
+    const startedAgain = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)
+      .send({})
+      .expect(200);
+    expect(startedAgain.body).toMatchObject({
+      alreadyRunning: true,
+      service: { serviceId: service.serviceId, status: "running", pid: externalProcess.pid }
+    });
   });
   it("lists project root batch launchers when no package script is available", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-bat-api-"));

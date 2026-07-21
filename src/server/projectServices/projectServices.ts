@@ -68,6 +68,7 @@ export class ProjectServiceRuntime {
   }
 
   start(database: AppDatabase, serviceId: string, options: { dryRun?: boolean } = {}): ProjectServiceStartResult {
+    externalNodeProcessSnapshot = null;
     this.hydrate(database);
     const service = findProjectService(database, serviceId);
     const existing = this.processes.get(serviceId);
@@ -75,7 +76,7 @@ export class ProjectServiceRuntime {
     if (existing && this.isRunning(existing)) {
       return { service: this.withRuntimeStatus(service), alreadyRunning: true, startedAt: existing.startedAt };
     }
-    const adopted = this.adoptExternalService(database, service);
+    const adopted = this.adoptExternalService(database, service, true);
     if (adopted && this.isRunning(adopted)) {
       return { service: this.withRuntimeStatus(service), alreadyRunning: true, startedAt: adopted.startedAt };
     }
@@ -191,14 +192,14 @@ export class ProjectServiceRuntime {
     writeRuntimeRegistryPath(runtimeRegistryPath(database), this.persistedRecords());
   }
 
-  private adoptExternalService(database: AppDatabase, service: ProjectService): RunningProjectService | null {
+  private adoptExternalService(database: AppDatabase, service: ProjectService, includeGeneric = false): RunningProjectService | null {
     const existing = this.processes.get(service.serviceId);
     if (existing) {
       this.refreshExitState(existing);
       if (this.isRunning(existing)) return existing;
     }
 
-    const pid = findExternalNextDevPid(service);
+    const pid = findExternalServicePid(service, includeGeneric);
     if (!pid) return null;
     const running: RunningProjectService = {
       serviceId: service.serviceId,
@@ -729,17 +730,37 @@ interface ExternalNodeProcess {
 let externalNodeProcessSnapshot: { checkedAt: number; processes: ExternalNodeProcess[] } | null = null;
 const externalNodeProcessSnapshotTtlMs = 2000;
 
-function findExternalNextDevPid(service: ProjectService): number | null {
-  if (!isNextDevService(service)) return null;
-  const nextPackagePath = path.join(service.cwd, "node_modules", "next");
-  if (!fs.existsSync(nextPackagePath)) return null;
+function findExternalServicePid(service: ProjectService, includeGeneric: boolean): number | null {
+  if (isNextDevService(service)) {
+    const nextPackagePath = path.join(service.cwd, "node_modules", "next");
+    if (fs.existsSync(nextPackagePath)) {
+      const needle = processCommandText(nextPackagePath);
+      for (const processInfo of listExternalNodeProcesses()) {
+        if (!isProcessAlive(processInfo.pid)) continue;
+        if (processCommandText(processInfo.commandLine).includes(needle)) return processInfo.pid;
+      }
+    }
+  }
 
-  const needle = processCommandText(nextPackagePath);
+  if (!includeGeneric) return null;
+  const entryPointNeedles = nodeScriptEntryPointNeedles(service.scriptCommand);
+  if (entryPointNeedles.length === 0) return null;
+  const cwdNeedle = `${processCommandText(path.resolve(service.cwd)).replace(/\\+$/u, "")}\\`;
   for (const processInfo of listExternalNodeProcesses()) {
     if (!isProcessAlive(processInfo.pid)) continue;
-    if (processCommandText(processInfo.commandLine).includes(needle)) return processInfo.pid;
+    const commandLine = processCommandText(processInfo.commandLine);
+    if (!commandLine.includes(cwdNeedle)) continue;
+    if (entryPointNeedles.some((needle) => commandLine.includes(needle))) return processInfo.pid;
   }
   return null;
+}
+
+function nodeScriptEntryPointNeedles(scriptCommand: string): string[] {
+  const tokens = scriptCommand.match(/(?:"[^"]+"|'[^']+'|[^\s]+)/gu) ?? [];
+  return tokens
+    .map((token) => token.replace(/^["']|["']$/gu, ""))
+    .filter((token) => /\.[cm]?[jt]sx?$/iu.test(token))
+    .map(processCommandText);
 }
 
 function isNextDevService(service: ProjectService): boolean {
