@@ -108,6 +108,70 @@ describe("Project Services API", () => {
     const afterStop = await request(app).get("/api/project-services").expect(200);
     expect(afterStop.body.services.find((service: { serviceId: string }) => service.serviceId === rootService.serviceId)).toMatchObject({ status: "stopped" });
   });
+  it("prefers a dev script family over the built start script for the same target", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-dev-family-api-"));
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({
+        name: "host-service",
+        scripts: {
+          "dev:host": "tsx src/host/main.ts",
+          start: "node dist/host/main.js"
+        }
+      })
+    );
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    expect(
+      listed.body.services
+        .filter((service: { packageName: string }) => service.packageName === "host-service")
+        .map((service: { scriptName: string }) => service.scriptName)
+    ).toEqual(["dev:host"]);
+  });
+  it("hides linked worktree services when the primary worktree is registered", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-worktree-api-"));
+    const primaryRoot = path.join(directory, "repo");
+    const linkedRoot = path.join(directory, "repo-worktrees", "feature");
+    const primaryGitDir = path.join(primaryRoot, ".git");
+    const linkedGitDir = path.join(primaryGitDir, "worktrees", "feature");
+    fs.mkdirSync(linkedGitDir, { recursive: true });
+    fs.mkdirSync(linkedRoot, { recursive: true });
+    fs.writeFileSync(path.join(linkedGitDir, "commondir"), "../..\n");
+    fs.writeFileSync(path.join(linkedRoot, ".git"), `gitdir: ${linkedGitDir}\n`);
+    for (const root of [primaryRoot, linkedRoot]) {
+      fs.writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({ name: "shared-service", scripts: { start: "node server.js" } })
+      );
+    }
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: primaryRoot, includeSubdirectories: false })
+      .expect(201);
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: linkedRoot, includeSubdirectories: false })
+      .expect(201);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    expect(
+      listed.body.services
+        .filter((service: { packageName: string }) => service.packageName === "shared-service")
+        .map((service: { cwd: string }) => service.cwd)
+    ).toEqual([primaryRoot]);
+  });
   it("remembers running services after the manager restarts", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-persist-api-"));
     const projectRoot = path.join(directory, "repo");

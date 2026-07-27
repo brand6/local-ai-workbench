@@ -20,6 +20,11 @@ interface PackageJson {
   workspaces?: unknown;
 }
 
+interface GitWorktreeIdentity {
+  commonDirectory: string;
+  primary: boolean;
+}
+
 interface RunningProjectService {
   serviceId: string;
   child: ChildProcess | null;
@@ -257,12 +262,57 @@ export function listProjectServices(database: AppDatabase): ProjectServiceList {
 
 function discoverProjectServices(database: AppDatabase): ProjectService[] {
   const services: ProjectService[] = [];
-  for (const project of database.listProjects()) {
+  for (const project of serviceDiscoveryProjects(database.listProjects())) {
     for (const target of listProjectServiceTargets(database, project)) {
       services.push(...servicesForTarget(project, target));
     }
   }
   return services.sort(compareProjectServices);
+}
+
+function serviceDiscoveryProjects(projects: Project[]): Project[] {
+  const identities = new Map<string, GitWorktreeIdentity>();
+  for (const project of projects) {
+    const identity = gitWorktreeIdentity(project.rootPath);
+    if (identity) identities.set(project.id, identity);
+  }
+
+  const primaryRepositories = new Set(
+    [...identities.values()].filter((identity) => identity.primary).map((identity) => identity.commonDirectory)
+  );
+  return projects.filter((project) => {
+    const identity = identities.get(project.id);
+    return !identity || identity.primary || !primaryRepositories.has(identity.commonDirectory);
+  });
+}
+
+function gitWorktreeIdentity(rootPath: string): GitWorktreeIdentity | null {
+  const dotGitPath = path.join(rootPath, ".git");
+  try {
+    const stat = fs.statSync(dotGitPath);
+    if (stat.isDirectory()) {
+      return { commonDirectory: normalizedExistingPath(dotGitPath), primary: true };
+    }
+    if (!stat.isFile()) return null;
+
+    const gitDirectoryMatch = /^gitdir:\s*(.+)$/im.exec(fs.readFileSync(dotGitPath, "utf8"));
+    if (!gitDirectoryMatch?.[1]) return null;
+    const gitDirectory = path.resolve(rootPath, gitDirectoryMatch[1].trim());
+    const commonDirectoryPath = path.join(gitDirectory, "commondir");
+    if (!fs.existsSync(commonDirectoryPath)) return null;
+    const commonDirectory = path.resolve(gitDirectory, fs.readFileSync(commonDirectoryPath, "utf8").trim());
+    return { commonDirectory: normalizedExistingPath(commonDirectory), primary: false };
+  } catch {
+    return null;
+  }
+}
+
+function normalizedExistingPath(inputPath: string): string {
+  try {
+    return normalizeFsPath(fs.realpathSync.native(inputPath));
+  } catch {
+    return normalizeFsPath(inputPath);
+  }
 }
 
 function findProjectService(database: AppDatabase, serviceId: string): ProjectService {
@@ -434,7 +484,8 @@ function packageScripts(packageJson: PackageJson): Record<string, string> {
 
 function startScriptNames(scripts: Record<string, string>): string[] {
   const scriptNames = Object.keys(scripts).filter(isStartScriptName);
-  const visibleScripts = scriptNames.includes("dev") ? scriptNames.filter((scriptName) => !isScriptFamily(scriptName, "start")) : scriptNames;
+  const hasDevScript = scriptNames.some((scriptName) => isScriptFamily(scriptName, "dev"));
+  const visibleScripts = hasDevScript ? scriptNames.filter((scriptName) => !isScriptFamily(scriptName, "start")) : scriptNames;
   return visibleScripts.sort((left, right) => scriptRank(left) - scriptRank(right) || left.localeCompare(right));
 }
 
