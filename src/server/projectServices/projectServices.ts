@@ -65,8 +65,8 @@ export class ProjectServiceRuntime {
   private readonly processes = new Map<string, RunningProjectService>();
 
   list(database: AppDatabase): ProjectServiceList {
-    this.hydrate(database);
     const services = discoverProjectServices(database);
+    this.hydrate(database, services);
     for (const service of services) this.adoptExternalService(database, service);
     this.writeRuntimeRegistry(database);
     return { services: services.map((service) => this.withRuntimeStatus(service)) };
@@ -74,8 +74,8 @@ export class ProjectServiceRuntime {
 
   start(database: AppDatabase, serviceId: string, options: { dryRun?: boolean } = {}): ProjectServiceStartResult {
     externalNodeProcessSnapshot = null;
-    this.hydrate(database);
     const service = findProjectService(database, serviceId);
+    this.hydrate(database, [service]);
     const existing = this.processes.get(serviceId);
     if (existing) this.refreshExitState(existing);
     if (existing && this.isRunning(existing)) {
@@ -124,8 +124,8 @@ export class ProjectServiceRuntime {
   }
 
   stop(database: AppDatabase, serviceId: string): ProjectServiceStopResult {
-    this.hydrate(database);
     const service = findProjectService(database, serviceId);
+    this.hydrate(database, [service]);
     const existing = this.processes.get(serviceId);
     const stoppedAt = nowIso();
     if (existing) this.refreshExitState(existing);
@@ -175,9 +175,17 @@ export class ProjectServiceRuntime {
     };
   }
 
-  private hydrate(database: AppDatabase): void {
-    for (const record of readRuntimeRegistry(database)) {
-      if (!isProcessAlive(record.pid) || this.processes.has(record.serviceId)) continue;
+  private hydrate(database: AppDatabase, services: ProjectService[]): void {
+    const records = readRuntimeRegistry(database).filter((record) => isProcessAlive(record.pid) && !this.processes.has(record.serviceId));
+    if (records.length === 0) return;
+    externalNodeProcessSnapshot = null;
+    const serviceById = new Map(services.map((service) => [service.serviceId, service]));
+    const externalProcesses = listExternalNodeProcesses();
+    const externalProcessById = new Map(externalProcesses.map((processInfo) => [processInfo.pid, processInfo]));
+    for (const record of records) {
+      const service = serviceById.get(record.serviceId);
+      const externalProcess = externalProcessById.get(record.pid);
+      if (service && externalProcess && hasConflictingWorkspaceRunner(service, externalProcess, externalProcesses)) continue;
       this.processes.set(record.serviceId, {
         serviceId: record.serviceId,
         child: null,
@@ -775,6 +783,7 @@ function quotePowerShell(value: string): string {
 
 interface ExternalNodeProcess {
   pid: number;
+  parentPid: number;
   commandLine: string;
 }
 
@@ -797,11 +806,14 @@ function findExternalServicePid(service: ProjectService, includeGeneric: boolean
   const entryPointNeedles = nodeScriptEntryPointNeedles(service.scriptCommand);
   if (entryPointNeedles.length === 0) return null;
   const cwdNeedle = `${processCommandText(path.resolve(service.cwd)).replace(/\\+$/u, "")}\\`;
-  for (const processInfo of listExternalNodeProcesses()) {
+  const externalProcesses = listExternalNodeProcesses();
+  for (const processInfo of externalProcesses) {
     if (!isProcessAlive(processInfo.pid)) continue;
     const commandLine = processCommandText(processInfo.commandLine);
     if (!commandLine.includes(cwdNeedle)) continue;
-    if (entryPointNeedles.some((needle) => commandLine.includes(needle))) return processInfo.pid;
+    if (!entryPointNeedles.some((needle) => commandLine.includes(needle))) continue;
+    if (hasConflictingWorkspaceRunner(service, processInfo, externalProcesses)) continue;
+    return processInfo.pid;
   }
   return null;
 }
@@ -812,6 +824,40 @@ function nodeScriptEntryPointNeedles(scriptCommand: string): string[] {
     .map((token) => token.replace(/^["']|["']$/gu, ""))
     .filter((token) => /\.[cm]?[jt]sx?$/iu.test(token))
     .map(processCommandText);
+}
+
+function hasConflictingWorkspaceRunner(
+  service: ProjectService,
+  processInfo: ExternalNodeProcess,
+  externalProcesses: ExternalNodeProcess[]
+): boolean {
+  const entryPointNeedles = nodeScriptEntryPointNeedles(service.scriptCommand);
+  if (entryPointNeedles.length === 0) return false;
+  const processById = new Map(externalProcesses.map((candidate) => [candidate.pid, candidate]));
+  const visited = new Set<number>();
+  let current: ExternalNodeProcess | undefined = processInfo;
+  while (current && !visited.has(current.pid)) {
+    visited.add(current.pid);
+    const commandLine = processCommandText(current.commandLine);
+    if (entryPointNeedles.some((needle) => commandLine.includes(needle))) {
+      const roots = nodeModulesWorkspaceRoots(commandLine);
+      if (roots.some((root) => !isPathInsideOrEqual(root, service.cwd))) return true;
+    }
+    current = processById.get(current.parentPid);
+  }
+  return false;
+}
+
+function nodeModulesWorkspaceRoots(commandLine: string): string[] {
+  const roots = new Set<string>();
+  const pathPattern = /"([^"]*\\node_modules\\[^"]*)"|(?:^|\s)([a-z]:\\[^\s"]*\\node_modules\\[^\s"]*)/giu;
+  for (const match of commandLine.matchAll(pathPattern)) {
+    const candidate = match[1] ?? match[2] ?? "";
+    const markerIndex = processCommandText(candidate).indexOf("\\node_modules\\");
+    if (markerIndex <= 0) continue;
+    roots.add(path.resolve(candidate.slice(0, markerIndex)));
+  }
+  return [...roots];
 }
 
 function isNextDevService(service: ProjectService): boolean {
@@ -827,7 +873,7 @@ function listExternalNodeProcesses(): ExternalNodeProcess[] {
 }
 
 function listWindowsNodeProcesses(): ExternalNodeProcess[] {
-  const script = "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+  const script = "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
   const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", script], {
     encoding: "utf8",
     maxBuffer: 1024 * 1024,
@@ -842,8 +888,10 @@ function listWindowsNodeProcesses(): ExternalNodeProcess[] {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
       const record = entry as Record<string, unknown>;
       const pid = typeof record.ProcessId === "number" && Number.isFinite(record.ProcessId) ? Math.trunc(record.ProcessId) : 0;
+      const parentPid =
+        typeof record.ParentProcessId === "number" && Number.isFinite(record.ParentProcessId) ? Math.trunc(record.ParentProcessId) : 0;
       const commandLine = typeof record.CommandLine === "string" ? record.CommandLine : "";
-      return pid > 0 && commandLine ? [{ pid, commandLine }] : [];
+      return pid > 0 && commandLine ? [{ pid, parentPid, commandLine }] : [];
     });
   } catch {
     return [];

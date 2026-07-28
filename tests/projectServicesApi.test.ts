@@ -256,6 +256,71 @@ describe("Project Services API", () => {
       service: { serviceId: service.serviceId, status: "running", pid: externalProcess.pid }
     });
   });
+  it.runIf(process.platform === "win32")("does not treat a linked worktree test host as the primary project service", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-worktree-process-api-"));
+    const projectRoot = path.join(directory, "repo");
+    const linkedRoot = path.join(directory, "repo-worktrees", "task27");
+    const misleadingRunnerPath = path.join(linkedRoot, "node_modules", "tsx", "dist", "cli.mjs");
+    fs.mkdirSync(path.dirname(misleadingRunnerPath), { recursive: true });
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.writeFileSync(misleadingRunnerPath, "setInterval(() => {}, 1000);\n");
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "primary-host-service", scripts: { "dev:host": "tsx src/host/main.js" } })
+    );
+    externalProcess = spawn(
+      process.execPath,
+      [misleadingRunnerPath, "src/host/main.js", "--data-dir", path.join(projectRoot, ".tmp", "task27-data")],
+      { cwd: linkedRoot, stdio: "ignore" }
+    );
+    await new Promise<void>((resolve, reject) => {
+      externalProcess?.once("spawn", resolve);
+      externalProcess?.once("error", reject);
+    });
+
+    context = new AppContext(directory);
+    let app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "primary-host-service");
+    fs.writeFileSync(
+      path.join(directory, "project-services-runtime.json"),
+      JSON.stringify({
+        services: [
+          {
+            serviceId: service.serviceId,
+            pid: externalProcess.pid,
+            startedAt: "2026-07-28T00:00:00Z",
+            commandText: service.commandText,
+            cwd: service.cwd
+          }
+        ]
+      })
+    );
+
+    context.close();
+    context = new AppContext(directory);
+    app = await createHttpApp(context, { dev: false, serveClient: false });
+
+    const restored = await request(app).get("/api/project-services").expect(200);
+    expect(restored.body.services.find((candidate: { serviceId: string }) => candidate.serviceId === service.serviceId)).toMatchObject({
+      status: "stopped",
+      pid: null
+    });
+
+    const started = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)
+      .send({ dryRun: true })
+      .expect(200);
+    expect(started.body).toMatchObject({
+      alreadyRunning: false,
+      service: { serviceId: service.serviceId, status: "running", pid: null }
+    });
+    expect(externalProcess.exitCode).toBeNull();
+  });
   it("lists project root batch launchers when no package script is available", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-bat-api-"));
     const projectRoot = path.join(directory, "flask-app");
