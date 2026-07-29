@@ -144,6 +144,34 @@ describe("AppDatabase", () => {
     expect(includeSubdirectories).toBe(true);
   });
 
+  it("does not auto-add linked worktrees or their stale session paths as projects", () => {
+    directory = testDir("db-auto-add-linked-worktrees");
+    const projectRoot = path.join(directory, "game");
+    const worktreeContainer = path.join(directory, "game-worktrees");
+    const linkedWorktree = path.join(directory, "isolated-task");
+    const removedWorktree = path.join(worktreeContainer, "task-2");
+    const gitDirectory = path.join(projectRoot, ".git");
+    fs.mkdirSync(path.join(gitDirectory, "worktrees", "task-1"), { recursive: true });
+    fs.mkdirSync(linkedWorktree, { recursive: true });
+    fs.writeFileSync(
+      path.join(linkedWorktree, ".git"),
+      `gitdir: ${path.join(gitDirectory, "worktrees", "task-1")}\n`
+    );
+
+    const db = new AppDatabase(directory);
+    const project = db.addProject(projectRoot).project;
+    db.upsertSession(session("codex:linked", "codex", linkedWorktree, "2026-06-02T01:00:00Z"));
+    db.upsertSession(session("codex:removed", "codex", removedWorktree, "2026-06-02T02:00:00Z"));
+
+    const addedCount = db.addSessionProjectsForTools(["codex"]);
+    const projects = db.listProjects();
+    db.close();
+
+    expect(addedCount).toBe(0);
+    expect(projects).toHaveLength(1);
+    expect(projects[0]?.id).toBe(project.id);
+  });
+
   it("reports the data directory when the sqlite database is locked", () => {
     directory = testDir("db-locked");
     const databasePath = path.join(directory, "index.sqlite");

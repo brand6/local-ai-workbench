@@ -1858,6 +1858,7 @@ export class AppDatabase {
       }));
 
     for (const [normalizedCwd, originalCwd] of candidates) {
+      if (isAutoManagedWorktreeSessionPath(originalCwd, normalizedCwd, projects)) continue;
       if (projects.some((project) => project.normalizedRootPath === normalizedCwd)) continue;
 
       const parent = projects
@@ -2694,6 +2695,36 @@ function isTransientProjectGroupPath(normalizedRootPath: string, normalizedCwd: 
     ?.toLowerCase();
 
   return firstSegment !== undefined && TRANSIENT_PROJECT_GROUP_ROOTS.has(firstSegment);
+}
+
+function isAutoManagedWorktreeSessionPath(
+  originalCwd: string,
+  normalizedCwd: string,
+  projects: Array<{ normalizedRootPath: string }>
+): boolean {
+  if (isLinkedGitWorktree(originalCwd)) return true;
+
+  const containerPath = path.dirname(normalizedCwd);
+  const containerName = path.basename(containerPath);
+  const containerParent = path.dirname(containerPath);
+  return projects.some((project) => {
+    if (path.dirname(project.normalizedRootPath) !== containerParent) return false;
+    const projectName = path.basename(project.normalizedRootPath);
+    return containerName === `${projectName}-worktrees` || containerName === `${projectName}-review-worktrees`;
+  });
+}
+
+function isLinkedGitWorktree(rootPath: string): boolean {
+  const dotGitPath = path.join(rootPath, ".git");
+  try {
+    if (!fs.statSync(dotGitPath).isFile()) return false;
+    const pointer = fs.readFileSync(dotGitPath, "utf8").trim().match(/^gitdir:\s*(.+)$/i)?.[1];
+    if (!pointer) return false;
+    const gitDirectory = path.resolve(rootPath, pointer);
+    return path.basename(path.dirname(gitDirectory)).toLowerCase() === "worktrees";
+  } catch {
+    return false;
+  }
 }
 
 function escapeSqlLike(value: string): string {
