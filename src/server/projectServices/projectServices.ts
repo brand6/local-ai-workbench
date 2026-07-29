@@ -63,9 +63,11 @@ export class ProjectServiceError extends Error {
 
 export class ProjectServiceRuntime {
   private readonly processes = new Map<string, RunningProjectService>();
+  private readonly knownServices = new Map<string, ProjectService>();
 
   list(database: AppDatabase): ProjectServiceList {
     const services = discoverProjectServices(database);
+    this.rememberServices(services);
     this.hydrate(database, services);
     for (const service of services) this.adoptExternalService(database, service);
     this.writeRuntimeRegistry(database);
@@ -74,7 +76,7 @@ export class ProjectServiceRuntime {
 
   start(database: AppDatabase, serviceId: string, options: { dryRun?: boolean } = {}): ProjectServiceStartResult {
     externalNodeProcessSnapshot = null;
-    const service = findProjectService(database, serviceId);
+    const service = this.findProjectService(database, serviceId);
     this.hydrate(database, [service]);
     const existing = this.processes.get(serviceId);
     if (existing) this.refreshExitState(existing);
@@ -124,7 +126,7 @@ export class ProjectServiceRuntime {
   }
 
   stop(database: AppDatabase, serviceId: string): ProjectServiceStopResult {
-    const service = findProjectService(database, serviceId);
+    const service = this.findProjectService(database, serviceId);
     this.hydrate(database, [service]);
     const existing = this.processes.get(serviceId);
     const stoppedAt = nowIso();
@@ -259,6 +261,38 @@ export class ProjectServiceRuntime {
     if (!service.child) return service.pid === null || isProcessAlive(service.pid);
     return service.child.exitCode === null && !service.child.killed;
   }
+
+  private findProjectService(database: AppDatabase, serviceId: string): ProjectService {
+    const knownService = this.knownServices.get(serviceId);
+    if (knownService) {
+      const project = database.getProject(knownService.projectId);
+      const target = project
+        ? listProjectServiceTargets(database, project).find(
+            (candidate) => normalizeFsPath(candidate.targetRootPath) === normalizeFsPath(knownService.targetRootPath)
+          )
+        : null;
+      const currentService = project && target
+        ? servicesForTarget(project, target).find((candidate) => candidate.serviceId === serviceId)
+        : null;
+      if (currentService) {
+        this.knownServices.set(serviceId, currentService);
+        return currentService;
+      }
+      this.knownServices.delete(serviceId);
+      throw new ProjectServiceError("可启动项目不存在或脚本已变化", "project-service-not-found", 404);
+    }
+
+    const services = discoverProjectServices(database);
+    this.rememberServices(services);
+    const service = this.knownServices.get(serviceId);
+    if (!service) throw new ProjectServiceError("可启动项目不存在或脚本已变化", "project-service-not-found", 404);
+    return service;
+  }
+
+  private rememberServices(services: ProjectService[]): void {
+    this.knownServices.clear();
+    for (const service of services) this.knownServices.set(service.serviceId, service);
+  }
 }
 
 const startScriptPriority = ["dev", "start", "serve", "preview"];
@@ -321,12 +355,6 @@ function normalizedExistingPath(inputPath: string): string {
   } catch {
     return normalizeFsPath(inputPath);
   }
-}
-
-function findProjectService(database: AppDatabase, serviceId: string): ProjectService {
-  const service = discoverProjectServices(database).find((candidate) => candidate.serviceId === serviceId);
-  if (!service) throw new ProjectServiceError("可启动项目不存在或脚本已变化", "project-service-not-found", 404);
-  return service;
 }
 
 function listProjectServiceTargets(database: AppDatabase, project: Project): ProjectServiceTarget[] {

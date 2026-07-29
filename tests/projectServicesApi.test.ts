@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
 import { createHttpApp } from "../src/server/http/app.js";
 import { cleanup } from "./helpers.js";
@@ -107,6 +107,39 @@ describe("Project Services API", () => {
 
     const afterStop = await request(app).get("/api/project-services").expect(200);
     expect(afterStop.body.services.find((service: { serviceId: string }) => service.serviceId === rootService.serviceId)).toMatchObject({ status: "stopped" });
+  });
+  it("starts a listed service without rediscovering every registered project", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-cached-start-api-"));
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "cached-service", scripts: { dev: 'node -e "setInterval(() => {}, 1000)"' } })
+    );
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "cached-service");
+    const updatedScript = 'node -e "setInterval(() => {}, 2000)"';
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "cached-service", scripts: { dev: updatedScript } })
+    );
+    const listProjects = vi.spyOn(context.database(), "listProjects");
+
+    const started = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)
+      .send({ dryRun: true })
+      .expect(200);
+
+    expect(started.body.service).toMatchObject({ serviceId: service.serviceId, scriptCommand: updatedScript, status: "running" });
+    expect(listProjects).not.toHaveBeenCalled();
   });
   it("prefers a dev script family over the built start script for the same target", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-dev-family-api-"));
