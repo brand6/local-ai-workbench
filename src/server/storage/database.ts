@@ -2702,16 +2702,26 @@ function isAutoManagedWorktreeSessionPath(
   normalizedCwd: string,
   projects: Array<{ normalizedRootPath: string }>
 ): boolean {
-  if (isLinkedGitWorktree(originalCwd)) return true;
+  if (isInsideLinkedGitWorktree(originalCwd)) return true;
 
-  const containerPath = path.dirname(normalizedCwd);
-  const containerName = path.basename(containerPath);
-  const containerParent = path.dirname(containerPath);
   return projects.some((project) => {
-    if (path.dirname(project.normalizedRootPath) !== containerParent) return false;
+    const projectParent = path.dirname(project.normalizedRootPath);
     const projectName = path.basename(project.normalizedRootPath);
-    return containerName === `${projectName}-worktrees` || containerName === `${projectName}-review-worktrees`;
+    return [
+      path.join(projectParent, `${projectName}-worktrees`),
+      path.join(projectParent, `${projectName}-review-worktrees`)
+    ].some((containerPath) => isPathInsideOrEqual(containerPath, normalizedCwd));
   });
+}
+
+function isInsideLinkedGitWorktree(inputPath: string): boolean {
+  let candidate = path.resolve(inputPath);
+  while (true) {
+    if (isLinkedGitWorktree(candidate)) return true;
+    const parent = path.dirname(candidate);
+    if (parent === candidate) return false;
+    candidate = parent;
+  }
 }
 
 function isLinkedGitWorktree(rootPath: string): boolean {

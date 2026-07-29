@@ -150,9 +150,11 @@ describe("AppDatabase", () => {
     const worktreeContainer = path.join(directory, "game-worktrees");
     const linkedWorktree = path.join(directory, "isolated-task");
     const removedWorktree = path.join(worktreeContainer, "task-2");
+    const linkedSessionCwd = path.join(linkedWorktree, ".tmp", "repository");
+    const removedSessionCwd = path.join(removedWorktree, ".tmp", "repository");
     const gitDirectory = path.join(projectRoot, ".git");
     fs.mkdirSync(path.join(gitDirectory, "worktrees", "task-1"), { recursive: true });
-    fs.mkdirSync(linkedWorktree, { recursive: true });
+    fs.mkdirSync(linkedSessionCwd, { recursive: true });
     fs.writeFileSync(
       path.join(linkedWorktree, ".git"),
       `gitdir: ${path.join(gitDirectory, "worktrees", "task-1")}\n`
@@ -160,8 +162,8 @@ describe("AppDatabase", () => {
 
     const db = new AppDatabase(directory);
     const project = db.addProject(projectRoot).project;
-    db.upsertSession(session("codex:linked", "codex", linkedWorktree, "2026-06-02T01:00:00Z"));
-    db.upsertSession(session("codex:removed", "codex", removedWorktree, "2026-06-02T02:00:00Z"));
+    db.upsertSession(session("codex:linked", "codex", linkedSessionCwd, "2026-06-02T01:00:00Z"));
+    db.upsertSession(session("codex:removed", "codex", removedSessionCwd, "2026-06-02T02:00:00Z"));
 
     const addedCount = db.addSessionProjectsForTools(["codex"]);
     const projects = db.listProjects();
