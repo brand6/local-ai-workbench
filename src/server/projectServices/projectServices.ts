@@ -36,6 +36,8 @@ interface RunningProjectService {
   commandText: string;
   cwd: string;
   exitStatusPath: string | null;
+  pidFilePath: string | null;
+  pidConfirmationDeadline: number | null;
 }
 
 interface PersistedProjectServiceProcess {
@@ -100,7 +102,9 @@ export class ProjectServiceRuntime {
         stoppedByUser: false,
         commandText: service.commandText,
         cwd: service.cwd,
-        exitStatusPath: null
+        exitStatusPath: null,
+        pidFilePath: null,
+        pidConfirmationDeadline: null
       });
       return { service: this.withRuntimeStatus(service), alreadyRunning: false, startedAt };
     }
@@ -120,6 +124,7 @@ export class ProjectServiceRuntime {
     });
     child?.unref();
     this.processes.set(serviceId, running);
+    this.schedulePidConfirmation(database, running);
     this.writeRuntimeRegistry(database);
 
     return { service: this.withRuntimeStatus(service), alreadyRunning: false, startedAt };
@@ -198,7 +203,9 @@ export class ProjectServiceRuntime {
         stoppedByUser: false,
         commandText: record.commandText,
         cwd: record.cwd,
-        exitStatusPath: serviceExitStatusPath(database, record.serviceId)
+        exitStatusPath: serviceExitStatusPath(database, record.serviceId),
+        pidFilePath: null,
+        pidConfirmationDeadline: null
       });
     }
   }
@@ -226,7 +233,9 @@ export class ProjectServiceRuntime {
       stoppedByUser: false,
       commandText: service.commandText,
       cwd: service.cwd,
-      exitStatusPath: serviceExitStatusPath(database, service.serviceId)
+      exitStatusPath: serviceExitStatusPath(database, service.serviceId),
+      pidFilePath: null,
+      pidConfirmationDeadline: null
     };
     this.processes.set(service.serviceId, running);
     return running;
@@ -292,6 +301,38 @@ export class ProjectServiceRuntime {
   private rememberServices(services: ProjectService[]): void {
     this.knownServices.clear();
     for (const service of services) this.knownServices.set(service.serviceId, service);
+  }
+
+  private schedulePidConfirmation(database: AppDatabase, running: RunningProjectService): void {
+    if (!running.pidFilePath || running.pidConfirmationDeadline === null) return;
+
+    const check = () => {
+      if (!running.pidFilePath || running.pidConfirmationDeadline === null) return;
+      const pid = readPidFile(running.pidFilePath);
+      if (pid) {
+        running.pid = pid;
+        running.pidFilePath = null;
+        running.pidConfirmationDeadline = null;
+        if (running.stoppedByUser) stopChildProcess(null, pid);
+        this.writeRuntimeRegistry(database);
+        return;
+      }
+      if (Date.now() >= running.pidConfirmationDeadline) {
+        running.pidFilePath = null;
+        running.pidConfirmationDeadline = null;
+        if (!running.stoppedByUser && running.stoppedAt === null) {
+          running.exitCode = 1;
+          running.stoppedAt = nowIso();
+        }
+        this.writeRuntimeRegistry(database);
+        return;
+      }
+      const timer = setTimeout(check, pidPollIntervalMs);
+      timer.unref?.();
+    };
+
+    const timer = setTimeout(check, 0);
+    timer.unref?.();
   }
 }
 
@@ -660,7 +701,9 @@ function launchProjectServiceProcess(database: AppDatabase, service: ProjectServ
     stoppedByUser: false,
     commandText: service.commandText,
     cwd: service.cwd,
-    exitStatusPath: null
+    exitStatusPath: null,
+    pidFilePath: null,
+    pidConfirmationDeadline: null
   };
 }
 
@@ -700,22 +743,19 @@ function launchProjectServiceInWindowsTerminal(database: AppDatabase, service: P
   );
   launcher.unref();
 
-  const pid = waitForPidFile(pidFilePath, pidPollTimeoutMs);
-  if (!pid) {
-    throw new ProjectServiceError("已请求 Windows Terminal 打开页签，但未能确认服务进程 PID", "project-service-pid-not-confirmed", 500);
-  }
-
   return {
     serviceId,
     child: null,
-    pid,
+    pid: null,
     startedAt,
     stoppedAt: null,
     exitCode: null,
     stoppedByUser: false,
     commandText: service.commandText,
     cwd: service.cwd,
-    exitStatusPath
+    exitStatusPath,
+    pidFilePath,
+    pidConfirmationDeadline: Date.now() + pidPollTimeoutMs
   };
 }
 
@@ -756,16 +796,6 @@ function serviceExitStatusPath(database: AppDatabase, serviceId: string): string
   return path.join(database.dataDirectory(), `project-service-${shortHash(serviceId)}.exit.json`);
 }
 
-function waitForPidFile(filePath: string, timeoutMs: number): number | null {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() <= deadline) {
-    const pid = readPidFile(filePath);
-    if (pid) return pid;
-    sleepSync(Math.min(pidPollIntervalMs, Math.max(1, deadline - Date.now())));
-  }
-  return readPidFile(filePath);
-}
-
 function readPidFile(filePath: string): number | null {
   try {
     const pid = Number(fs.readFileSync(filePath, "utf8").trim());
@@ -794,11 +824,6 @@ function removeFileIfExists(filePath: string): void {
   } catch {
     // Runtime marker cleanup is best-effort.
   }
-}
-
-function sleepSync(milliseconds: number): void {
-  if (milliseconds <= 0) return;
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
 function encodePowerShellCommand(script: string): string {
