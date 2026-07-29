@@ -71,7 +71,6 @@ export class ProjectServiceRuntime {
     const services = discoverProjectServices(database);
     this.rememberServices(services);
     this.hydrate(database, services);
-    for (const service of services) this.adoptExternalService(database, service);
     this.writeRuntimeRegistry(database);
     return { services: services.map((service) => this.withRuntimeStatus(service)) };
   }
@@ -409,9 +408,9 @@ function listProjectServiceTargets(database: AppDatabase, project: Project): Pro
   };
 
   addTarget(project.rootPath, rootProjectLabel(project));
-  const detail = database.createProjectDetail(project.id, "", { includeSessions: false });
-  for (const group of detail?.groups ?? []) {
-    addTarget(group.fullPath, group.isRoot ? rootProjectLabel(project) : group.label);
+  for (const directory of database.listProjectSessionDirectories(project)) {
+    const isRoot = directory.normalizedPath === project.normalizedRootPath;
+    addTarget(directory.fullPath, isRoot ? rootProjectLabel(project) : relativeLabel(project.rootPath, directory.fullPath));
   }
 
   const workspaceTargets = [...targets.values()].flatMap((target) => workspacePackageTargets(project, target));

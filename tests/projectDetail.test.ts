@@ -56,6 +56,34 @@ describe("project detail grouping", () => {
     });
     db.close();
   });
+
+  it("lists distinct visible project session directories without hydrating session details", () => {
+    directory = testDir("project-session-directories");
+    const root = path.join(directory, "repo");
+    const child = path.join(root, "packages", "ui");
+    const hidden = path.join(root, ".tmp", "task");
+    const outside = path.join(directory, "other");
+    fs.mkdirSync(child, { recursive: true });
+
+    const db = new AppDatabase(directory);
+    const project = db.addProject(root, true).project;
+    db.upsertSession(session("codex:1", "codex", root, "根目录", null, "2026-06-01T01:00:00Z"));
+    db.upsertSession(session("codex:2", "codex", child, "子目录一", null, "2026-06-01T02:00:00Z"));
+    db.upsertSession(session("claude:1", "claude", child, "子目录二", null, "2026-06-01T03:00:00Z"));
+    db.upsertSession(session("codex:hidden", "codex", hidden, "临时目录", null, "2026-06-01T04:00:00Z"));
+    db.upsertSession(session("codex:outside", "codex", outside, "项目外", null, "2026-06-01T05:00:00Z"));
+
+    let sessionDirectories: ReturnType<AppDatabase["listProjectSessionDirectories"]>;
+    try {
+      sessionDirectories = db.listProjectSessionDirectories(project);
+    } finally {
+      db.close();
+    }
+    expect(sessionDirectories).toEqual([
+      { normalizedPath: normalizeFsPath(root), fullPath: root },
+      { normalizedPath: normalizeFsPath(child), fullPath: child }
+    ]);
+  });
 });
 
 function session(id: string, toolId: "codex" | "claude", cwd: string, title: string, summary: string | null, updatedAt: string): SessionEntry {

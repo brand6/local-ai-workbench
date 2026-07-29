@@ -2082,6 +2082,37 @@ export class AppDatabase {
         session.normalizedCwd !== null && isVisibleProjectSessionCwd(project.normalizedRootPath, session.normalizedCwd));
   }
 
+  listProjectSessionDirectories(project: Project): Array<{ normalizedPath: string; fullPath: string }> {
+    const where = ["normalized_cwd IS NOT NULL"];
+    const params: string[] = [];
+
+    if (project.includeSubdirectories) {
+      where.push("(normalized_cwd = ? OR normalized_cwd LIKE ? ESCAPE '\\')");
+      params.push(project.normalizedRootPath, `${escapeSqlLike(project.normalizedRootPath)}${escapeSqlLike(path.sep)}%`);
+    } else {
+      where.push("normalized_cwd = ?");
+      params.push(project.normalizedRootPath);
+    }
+
+    return (this.db
+      .prepare(`
+        SELECT normalized_cwd, max(original_cwd) AS original_cwd
+        FROM sessions
+        WHERE ${where.join(" AND ")}
+        GROUP BY normalized_cwd
+        ORDER BY normalized_cwd
+      `)
+      .all(...params) as Row[])
+      .flatMap((row) => {
+        const normalizedPath = String(row.normalized_cwd);
+        if (!isVisibleProjectSessionCwd(project.normalizedRootPath, normalizedPath)) return [];
+        return [{
+          normalizedPath,
+          fullPath: row.original_cwd === null ? normalizedPath : String(row.original_cwd)
+        }];
+      });
+  }
+
   createProjectDetail(projectId: string, query = "", options: { includeSessions?: boolean } = {}) {
     const project = this.getProject(projectId);
     if (!project) return null;
