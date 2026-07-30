@@ -105,6 +105,7 @@ const clientMock = vi.hoisted(() => ({
   updateProjectToolTargets: vi.fn(),
   projectCliActions: vi.fn(),
   projectServices: vi.fn(),
+  updateProjectServiceBackground: vi.fn(),
   startProjectService: vi.fn(),
   restartProjectService: vi.fn(),
   stopProjectService: vi.fn(),
@@ -411,6 +412,7 @@ describe("HomePage", () => {
     clientMock.resolveProjectOneClickSyncItem.mockResolvedValue({ ...oneClickSyncResultFixture(), needsChoice: [] });
     clientMock.projectCliActions.mockResolvedValue(projectCliStateFixture(projectFixture("E:\\old"), { registered: false }));
     clientMock.projectServices.mockResolvedValue(projectServiceListFixture());
+    clientMock.updateProjectServiceBackground.mockResolvedValue({ ...projectFixture("E:\\old"), serviceBackgroundStart: true });
     clientMock.startProjectService.mockResolvedValue(projectServiceStartFixture());
     clientMock.stopProjectService.mockResolvedValue(projectServiceStopFixture());
     clientMock.executeProjectCliAction.mockResolvedValue(projectCliRunResultFixture(projectFixture("E:\\old")));
@@ -1358,6 +1360,10 @@ describe("HomePage", () => {
     const started = projectServiceStartFixture(serviceList.services[0]);
     const restarted = projectServiceRestartFixture(started.service);
     clientMock.projectServices.mockResolvedValue(serviceList);
+    clientMock.updateProjectServiceBackground.mockResolvedValue({
+      ...projectFixture("E:\\ai-tools\\github-repo-manager"),
+      serviceBackgroundStart: true
+    });
     clientMock.startProjectService.mockResolvedValue(started);
     clientMock.restartProjectService.mockResolvedValue(restarted);
     clientMock.stopProjectService.mockResolvedValue(projectServiceStopFixture(restarted.service));
@@ -1376,6 +1382,13 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.projectServices).toHaveBeenCalledTimes(1));
     expect(within(dialog).getAllByText("github-repo-manager").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("npm run dev")).toBeInTheDocument();
+    const backgroundStart = within(dialog).getByRole("checkbox", { name: "后台启动" });
+    expect(backgroundStart).not.toBeChecked();
+
+    fireEvent.click(backgroundStart);
+
+    await waitFor(() => expect(clientMock.updateProjectServiceBackground).toHaveBeenCalledWith("project-1", true));
+    expect(backgroundStart).toBeChecked();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "启动" }));
 
@@ -4010,6 +4023,7 @@ function projectFixture(rootPath: string): Project {
     rootPath,
     normalizedRootPath: rootPath.toLowerCase(),
     includeSubdirectories: true,
+    serviceBackgroundStart: false,
     sessionOnly: false,
     createdAt: "2026-06-01T00:00:00Z",
     updatedAt: "2026-06-01T00:00:00Z",
@@ -4446,6 +4460,7 @@ function projectServiceListFixture(): ProjectServiceList {
         args: ["run", "dev"],
         commandText: "npm run dev",
         cwd: "E:\\ai-tools\\github-repo-manager",
+        backgroundStart: false,
         status: "stopped",
         pid: null,
         startedAt: null,

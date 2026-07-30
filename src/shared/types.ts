@@ -73,6 +73,7 @@ export interface Project {
   rootPath: string;
   normalizedRootPath: string;
   includeSubdirectories: boolean;
+  serviceBackgroundStart: boolean;
   sessionOnly: boolean;
   createdAt: string;
   updatedAt: string;
@@ -306,6 +307,7 @@ export interface ProjectService {
   args: string[];
   commandText: string;
   cwd: string;
+  backgroundStart: boolean;
   status: ProjectServiceStatus;
   pid: number | null;
   startedAt: string | null;

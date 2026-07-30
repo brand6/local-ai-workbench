@@ -114,6 +114,7 @@ export class AppDatabase {
         root_path TEXT NOT NULL,
         normalized_root_path TEXT NOT NULL UNIQUE,
         include_subdirectories INTEGER NOT NULL DEFAULT 0,
+        service_background_start INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -483,6 +484,7 @@ export class AppDatabase {
     this.ensureColumn("pluginhub_sources", "current_revision", "TEXT");
     this.ensureColumn("pluginhub_sources", "checkout_path", "TEXT");
     this.ensureColumn("project_mcp_bindings", "applied_fingerprint", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("projects", "service_background_start", "INTEGER NOT NULL DEFAULT 0");
     this.db.prepare("UPDATE pluginhub_sources SET type = 'local' WHERE type IS NULL").run();
     this.db.prepare("UPDATE pluginhub_sources SET input = input_path WHERE input IS NULL OR input = ''").run();
     this.db.exec(`
@@ -1815,13 +1817,14 @@ export class AppDatabase {
     return { project, mergedIntoParent: false, removedChildren: children };
   }
 
-  updateProject(id: string, fields: { includeSubdirectories?: boolean }): Project | null {
+  updateProject(id: string, fields: { includeSubdirectories?: boolean; serviceBackgroundStart?: boolean }): Project | null {
     const project = this.getProject(id);
     if (!project) return null;
     const include = fields.includeSubdirectories ?? project.includeSubdirectories;
+    const serviceBackgroundStart = fields.serviceBackgroundStart ?? project.serviceBackgroundStart;
     this.db
-      .prepare("UPDATE projects SET include_subdirectories = ?, updated_at = ? WHERE id = ?")
-      .run(include ? 1 : 0, nowIso(), id);
+      .prepare("UPDATE projects SET include_subdirectories = ?, service_background_start = ?, updated_at = ? WHERE id = ?")
+      .run(include ? 1 : 0, serviceBackgroundStart ? 1 : 0, nowIso(), id);
     return this.getProject(id);
   }
 
@@ -2271,6 +2274,7 @@ export class AppDatabase {
       rootPath,
       normalizedRootPath,
       includeSubdirectories: Boolean(row.include_subdirectories),
+      serviceBackgroundStart: Boolean(row.service_background_start),
       sessionOnly: !fs.existsSync(rootPath),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
@@ -2653,14 +2657,15 @@ export class AppDatabase {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO projects (
-          id, root_path, normalized_root_path, include_subdirectories, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?)`
+          id, root_path, normalized_root_path, include_subdirectories, service_background_start, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         project.id,
         project.rootPath,
         project.normalizedRootPath,
         project.includeSubdirectories ? 1 : 0,
+        project.serviceBackgroundStart ? 1 : 0,
         project.createdAt,
         project.updatedAt
       );

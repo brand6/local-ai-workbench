@@ -241,6 +241,8 @@ export const client = {
     }),
   updateProject: (id: string, includeSubdirectories: boolean) =>
     apiPatch<Project>(`/api/projects/${id}`, { includeSubdirectories }),
+  updateProjectServiceBackground: (id: string, serviceBackgroundStart: boolean) =>
+    apiPatch<Project>(`/api/projects/${id}`, { serviceBackgroundStart }),
   removeProject: (id: string) => apiDelete<{ removed: boolean }>(`/api/projects/${id}`),
   detail: (id: string, query: string) => apiGet<ProjectDetail>(`/api/projects/${id}/detail?query=${encodeURIComponent(query)}`),
   detailSummary: (id: string, query: string) => apiGet<ProjectDetail>(`/api/projects/${id}/detail?query=${encodeURIComponent(query)}&includeSessions=false`),

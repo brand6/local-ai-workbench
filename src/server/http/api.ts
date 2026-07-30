@@ -998,7 +998,9 @@ export function installApi(app: Express, context: AppContext): void {
   app.patch("/api/projects/:id", (request, response) => {
     const project = context.database().updateProject(request.params.id, {
       includeSubdirectories:
-        typeof request.body?.includeSubdirectories === "boolean" ? request.body.includeSubdirectories : undefined
+        typeof request.body?.includeSubdirectories === "boolean" ? request.body.includeSubdirectories : undefined,
+      serviceBackgroundStart:
+        typeof request.body?.serviceBackgroundStart === "boolean" ? request.body.serviceBackgroundStart : undefined
     });
     if (!project) {
       response.status(404).json({ error: "project-not-found" });

@@ -561,6 +561,7 @@ function projectService(input: {
     args: input.args,
     commandText: input.commandText,
     cwd: input.target.targetRootPath,
+    backgroundStart: input.project.serviceBackgroundStart,
     status: "stopped",
     pid: null,
     startedAt: null,
@@ -719,7 +720,10 @@ const pidPollIntervalMs = 100;
 const pidPollTimeoutMs = 3000;
 
 function launchProjectServiceProcess(database: AppDatabase, service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
-  if (process.platform === "win32" && commandAvailable("wt.exe")) {
+  if (service.backgroundStart && process.platform === "win32") {
+    return launchProjectServiceInBackground(service, serviceId, startedAt);
+  }
+  if (!service.backgroundStart && process.platform === "win32" && commandAvailable("wt.exe")) {
     return launchProjectServiceInWindowsTerminal(database, service, serviceId, startedAt);
   }
 
@@ -730,6 +734,40 @@ function launchProjectServiceProcess(database: AppDatabase, service: ProjectServ
     stdio: "ignore",
     windowsHide: true
   });
+  return {
+    serviceId,
+    child,
+    pid: child.pid ?? null,
+    startedAt,
+    stoppedAt: null,
+    exitCode: null,
+    stoppedByUser: false,
+    commandText: service.commandText,
+    cwd: service.cwd,
+    exitStatusPath: null,
+    pidFilePath: null,
+    pidConfirmationDeadline: null
+  };
+}
+
+function launchProjectServiceInBackground(service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `Set-Location -LiteralPath ${quotePowerShell(service.cwd)}`,
+    `& cmd.exe /d /s /c ${quotePowerShell(service.commandText)}`,
+    "if ($null -eq $LASTEXITCODE) { exit 0 }",
+    "exit $LASTEXITCODE"
+  ].join("\r\n");
+  const child = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShellCommand(script)],
+    {
+      cwd: service.cwd,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true
+    }
+  );
   return {
     serviceId,
     child,

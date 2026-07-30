@@ -22,6 +22,86 @@ afterEach(() => {
 });
 
 describe("Project Services API", () => {
+  it("persists the background-start preference independently for each project", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-background-api-"));
+    const foregroundRoot = path.join(directory, "foreground-repo");
+    const backgroundRoot = path.join(directory, "background-repo");
+    for (const [root, name] of [[foregroundRoot, "foreground-service"], [backgroundRoot, "background-service"]] as const) {
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({ name, scripts: { dev: 'node -e "setInterval(() => {}, 1000)"' } })
+      );
+    }
+
+    context = new AppContext(directory);
+    let app = await createHttpApp(context, { dev: false, serveClient: false });
+    const foregroundProject = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: foregroundRoot, includeSubdirectories: false })
+      .expect(201);
+    const backgroundProject = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: backgroundRoot, includeSubdirectories: false })
+      .expect(201);
+
+    expect(foregroundProject.body.project.serviceBackgroundStart).toBe(false);
+    expect(backgroundProject.body.project.serviceBackgroundStart).toBe(false);
+    await request(app)
+      .patch(`/api/projects/${backgroundProject.body.project.id}`)
+      .send({ serviceBackgroundStart: true })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.serviceBackgroundStart).toBe(true);
+      });
+
+    context.close();
+    context = new AppContext(directory);
+    app = await createHttpApp(context, { dev: false, serveClient: false });
+    const listed = await request(app).get("/api/project-services").expect(200);
+
+    expect(listed.body.services.find((service: { projectId: string }) => service.projectId === foregroundProject.body.project.id))
+      .toMatchObject({ backgroundStart: false });
+    expect(listed.body.services.find((service: { projectId: string }) => service.projectId === backgroundProject.body.project.id))
+      .toMatchObject({ backgroundStart: true });
+  });
+
+  it("starts a background-enabled project without opening a terminal launcher", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-background-start-api-"));
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "background-service", scripts: { dev: 'node -e "setInterval(() => {}, 1000)"' } })
+    );
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    const created = await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+    await request(app)
+      .patch(`/api/projects/${created.body.project.id}`)
+      .send({ serviceBackgroundStart: true })
+      .expect(200);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const service = listed.body.services.find((candidate: { projectId: string }) => candidate.projectId === created.body.project.id);
+    const started = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)
+      .send({})
+      .expect(200);
+
+    expect(started.body.service).toMatchObject({ backgroundStart: true, status: "running" });
+    expect(started.body.service.pid).toEqual(expect.any(Number));
+    await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/stop`)
+      .send({})
+      .expect(200);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+
   it("lists startable package scripts and tracks start/stop state", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-api-"));
     const projectRoot = path.join(directory, "repo");

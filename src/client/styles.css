@@ -482,8 +482,19 @@ label,
 
 .project-service-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  justify-content: flex-end;
+}
+
+.project-service-background-option {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .project-service-title {

@@ -970,6 +970,9 @@ function App() {
           busy={busy}
           onClose={() => setProjectServicesOpen(false)}
           onRefresh={() => void runAction(loadProjectServices, "project-services-load")}
+          onBackgroundStartChange={(projectId, enabled) =>
+            void runAction(() => updateProjectServiceBackgroundFromDialog(projectId, enabled), "project-service-background")
+          }
           onStart={(serviceId) => void runAction(() => startProjectServiceFromDialog(serviceId), "project-service-start")}
           onRestart={(serviceId) => void runAction(() => restartProjectServiceFromDialog(serviceId), "project-service-restart")}
           onStop={(serviceId) => void runAction(() => stopProjectServiceFromDialog(serviceId), "project-service-stop")}
@@ -1430,6 +1433,19 @@ function App() {
     const result = await client.startProjectService(serviceId);
     replaceProjectService(result.service);
     setMessage(result.alreadyRunning ? `服务已在运行：${result.service.commandText}` : `服务已启动：${result.service.commandText}`);
+  }
+
+  async function updateProjectServiceBackgroundFromDialog(projectId: string, enabled: boolean) {
+    const project = await client.updateProjectServiceBackground(projectId, enabled);
+    setProjectServices((current) => {
+      if (!current) return current;
+      return {
+        services: current.services.map((service) =>
+          service.projectId === projectId ? { ...service, backgroundStart: project.serviceBackgroundStart } : service
+        )
+      };
+    });
+    setMessage(`${project.serviceBackgroundStart ? "已启用" : "已关闭"}后台启动：${project.rootPath}`);
   }
 
   async function stopProjectServiceFromDialog(serviceId: string) {
@@ -3025,6 +3041,7 @@ function ProjectServicesDialog({
   busy,
   onClose,
   onRefresh,
+  onBackgroundStartChange,
   onStart,
   onRestart,
   onStop
@@ -3033,6 +3050,7 @@ function ProjectServicesDialog({
   busy: boolean;
   onClose: () => void;
   onRefresh: () => void;
+  onBackgroundStartChange: (projectId: string, enabled: boolean) => void;
   onStart: (serviceId: string) => void;
   onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
@@ -3065,6 +3083,7 @@ function ProjectServicesDialog({
                 key={service.serviceId}
                 service={service}
                 busy={busy}
+                onBackgroundStartChange={onBackgroundStartChange}
                 onStart={onStart}
                 onRestart={onRestart}
                 onStop={onStop}
@@ -3080,12 +3099,14 @@ function ProjectServicesDialog({
 function ProjectServiceRow({
   service,
   busy,
+  onBackgroundStartChange,
   onStart,
   onRestart,
   onStop
 }: {
   service: ProjectService;
   busy: boolean;
+  onBackgroundStartChange: (projectId: string, enabled: boolean) => void;
   onStart: (serviceId: string) => void;
   onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
@@ -3115,6 +3136,15 @@ function ProjectServiceRow({
         </dl>
       </div>
       <div className="project-service-actions">
+        <label className="project-service-background-option">
+          <input
+            type="checkbox"
+            checked={service.backgroundStart}
+            disabled={busy}
+            onChange={(event) => onBackgroundStartChange(service.projectId, event.currentTarget.checked)}
+          />
+          <span>后台启动</span>
+        </label>
         {running ? (
           <>
             <button className="primary" type="button" disabled={busy} onClick={() => onRestart(service.serviceId)}>
