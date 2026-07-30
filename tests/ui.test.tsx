@@ -22,6 +22,7 @@ import type {
   ProjectPluginState,
   ProjectRepairCandidate,
   ProjectServiceList,
+  ProjectServiceRestartResult,
   ProjectServiceStartResult,
   ProjectServiceStopResult,
   ProjectToolTarget,
@@ -105,6 +106,7 @@ const clientMock = vi.hoisted(() => ({
   projectCliActions: vi.fn(),
   projectServices: vi.fn(),
   startProjectService: vi.fn(),
+  restartProjectService: vi.fn(),
   stopProjectService: vi.fn(),
   executeProjectCliAction: vi.fn(),
   executeProjectCliCommand: vi.fn(),
@@ -1351,12 +1353,14 @@ describe("HomePage", () => {
     expect(await screen.findByText("扫描完成：未发现候选")).toBeInTheDocument();
   });
 
-  it("opens project services from the topbar and starts or stops one service based on state", async () => {
+  it("opens project services from the topbar and starts, restarts, or stops one service based on state", async () => {
     const serviceList = projectServiceListFixture();
     const started = projectServiceStartFixture(serviceList.services[0]);
+    const restarted = projectServiceRestartFixture(started.service);
     clientMock.projectServices.mockResolvedValue(serviceList);
     clientMock.startProjectService.mockResolvedValue(started);
-    clientMock.stopProjectService.mockResolvedValue(projectServiceStopFixture(started.service));
+    clientMock.restartProjectService.mockResolvedValue(restarted);
+    clientMock.stopProjectService.mockResolvedValue(projectServiceStopFixture(restarted.service));
 
     const { container } = render(<App />);
 
@@ -1377,7 +1381,13 @@ describe("HomePage", () => {
 
     await waitFor(() => expect(clientMock.startProjectService).toHaveBeenCalledWith("service-dev"));
     expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已启动：npm run dev");
+    expect(within(dialog).getByRole("button", { name: "重启" })).toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getAllByRole("button", { name: "关闭" })).toHaveLength(2));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "重启" }));
+
+    await waitFor(() => expect(clientMock.restartProjectService).toHaveBeenCalledWith("service-dev"));
+    expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已重启：npm run dev");
 
     fireEvent.click(within(dialog).getAllByRole("button", { name: "关闭" })[1]);
 
@@ -4460,6 +4470,15 @@ function projectServiceStopFixture(service = projectServiceStartFixture().servic
   return {
     service: { ...service, status: "stopped", stoppedAt, exitCode: null },
     stoppedAt
+  };
+}
+
+function projectServiceRestartFixture(service = projectServiceStartFixture().service): ProjectServiceRestartResult {
+  const restartedAt = "2026-06-01T00:00:30Z";
+  return {
+    service: { ...service, status: "running", pid: 5678, startedAt: restartedAt, stoppedAt: null, exitCode: null },
+    previousPid: service.pid,
+    restartedAt
   };
 }
 

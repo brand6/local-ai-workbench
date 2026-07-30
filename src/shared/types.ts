@@ -328,6 +328,12 @@ export interface ProjectServiceStopResult {
   stoppedAt: string;
 }
 
+export interface ProjectServiceRestartResult {
+  service: ProjectService;
+  previousPid: number | null;
+  restartedAt: string;
+}
+
 export type SkillHubSourceType = "local" | "github" | "plugin";
 
 export interface SkillHubConfig {

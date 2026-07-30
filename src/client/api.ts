@@ -70,6 +70,7 @@ import type {
   RefreshMode,
   ProjectRepairResult,
   ProjectServiceList,
+  ProjectServiceRestartResult,
   ProjectServiceStartResult,
   ProjectServiceStopResult,
   RefreshResult,
@@ -223,6 +224,8 @@ export const client = {
   projectServices: () => apiGet<ProjectServiceList>("/api/project-services"),
   startProjectService: (serviceId: string, dryRun = false) =>
     apiPost<ProjectServiceStartResult>(`/api/project-services/${encodeURIComponent(serviceId)}/start`, { dryRun }),
+  restartProjectService: (serviceId: string) =>
+    apiPost<ProjectServiceRestartResult>(`/api/project-services/${encodeURIComponent(serviceId)}/restart`, {}),
   stopProjectService: (serviceId: string) =>
     apiPost<ProjectServiceStopResult>(`/api/project-services/${encodeURIComponent(serviceId)}/stop`, {}),
   projects: () => apiGet<Project[]>("/api/projects"),

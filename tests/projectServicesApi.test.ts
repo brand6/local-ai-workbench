@@ -250,7 +250,7 @@ describe("Project Services API", () => {
       .expect(200);
     expect(startedAgain.body).toMatchObject({ alreadyRunning: true, service: { serviceId: service.serviceId, status: "running", pid: process.pid } });
   });
-  it.runIf(process.platform === "win32")("adopts an externally running Node package service instead of launching a duplicate", async () => {
+  it.runIf(process.platform === "win32")("adopts and restarts an externally running Node package service", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-external-api-"));
     const projectRoot = path.join(directory, "repo");
     const entryPath = path.join(projectRoot, "src", "host", "main.js");
@@ -278,7 +278,7 @@ describe("Project Services API", () => {
 
     const listed = await request(app).get("/api/project-services").expect(200);
     const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "external-service");
-    expect(service).toMatchObject({ status: "stopped", pid: null });
+    expect(service).toMatchObject({ status: "running", pid: externalProcess.pid });
 
     const startedAgain = await request(app)
       .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)
@@ -288,6 +288,20 @@ describe("Project Services API", () => {
       alreadyRunning: true,
       service: { serviceId: service.serviceId, status: "running", pid: externalProcess.pid }
     });
+
+    const restarted = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/restart`)
+      .send({ dryRun: true })
+      .expect(200);
+    expect(restarted.body).toMatchObject({
+      service: { serviceId: service.serviceId, status: "running", pid: null },
+      previousPid: externalProcess.pid
+    });
+    expect(restarted.body.restartedAt).toEqual(expect.any(String));
+    if (externalProcess.exitCode === null) {
+      await new Promise<void>((resolve) => externalProcess?.once("exit", () => resolve()));
+    }
+    expect(externalProcess.exitCode).not.toBeNull();
   });
   it.runIf(process.platform === "win32")("does not treat a linked worktree test host as the primary project service", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-worktree-process-api-"));

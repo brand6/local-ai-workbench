@@ -480,6 +480,12 @@ label,
   min-width: 0;
 }
 
+.project-service-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .project-service-title {
   display: flex;
   flex-wrap: wrap;

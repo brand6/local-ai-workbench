@@ -946,6 +946,23 @@ export function installApi(app: Express, context: AppContext): void {
     }
   });
 
+  app.post("/api/project-services/:serviceId/restart", async (request, response) => {
+    const serviceId = stringParam(request, "serviceId");
+    if (!serviceId) {
+      response.status(404).json({ error: "project-service-not-found" });
+      return;
+    }
+    try {
+      response.json(await context.projectServices().restart(context.database(), serviceId, { dryRun: Boolean(request.body?.dryRun) }));
+    } catch (error) {
+      if (error instanceof ProjectServiceError) {
+        response.status(error.statusCode).json({ error: error.code, reason: error.message });
+        return;
+      }
+      response.status(400).json({ error: "project-service-restart-failed", reason: error instanceof Error ? error.message : "project-service-restart-failed" });
+    }
+  });
+
   app.get("/api/projects", (_request, response) => {
     response.json(context.database().listProjects());
   });

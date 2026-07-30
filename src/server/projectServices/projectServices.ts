@@ -2,7 +2,14 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Project, ProjectService, ProjectServiceList, ProjectServiceStartResult, ProjectServiceStopResult } from "../../shared/types.js";
+import type {
+  Project,
+  ProjectService,
+  ProjectServiceList,
+  ProjectServiceRestartResult,
+  ProjectServiceStartResult,
+  ProjectServiceStopResult
+} from "../../shared/types.js";
 import { commandAvailable } from "../core/commandAvailability.js";
 import { displayPath, isPathInsideOrEqual, normalizeFsPath, relativeLabel } from "../core/pathUtils.js";
 import { nowIso } from "../core/time.js";
@@ -70,7 +77,9 @@ export class ProjectServiceRuntime {
   list(database: AppDatabase): ProjectServiceList {
     const services = discoverProjectServices(database);
     this.rememberServices(services);
+    externalNodeProcessSnapshot = null;
     this.hydrate(database, services);
+    for (const service of services) this.adoptExternalService(database, service, true);
     this.writeRuntimeRegistry(database);
     return { services: services.map((service) => this.withRuntimeStatus(service)) };
   }
@@ -144,6 +153,37 @@ export class ProjectServiceRuntime {
     stopChildProcess(existing.child, existing.pid);
     this.writeRuntimeRegistry(database);
     return { service: this.withRuntimeStatus(service), stoppedAt };
+  }
+
+  async restart(
+    database: AppDatabase,
+    serviceId: string,
+    options: { dryRun?: boolean } = {}
+  ): Promise<ProjectServiceRestartResult> {
+    externalNodeProcessSnapshot = null;
+    const service = this.findProjectService(database, serviceId);
+    this.hydrate(database, [service]);
+    let existing = this.processes.get(serviceId);
+    if (existing) this.refreshExitState(existing);
+    if (!existing || !this.isRunning(existing)) {
+      existing = this.adoptExternalService(database, service, true) ?? undefined;
+    }
+
+    const previousPid = existing && this.isRunning(existing) ? existing.pid : null;
+    if (existing && this.isRunning(existing)) {
+      existing.stoppedByUser = true;
+      existing.stoppedAt = nowIso();
+      stopChildProcess(existing.child, existing.pid);
+      if (existing.pid) await waitForProcessExit(existing.pid);
+    }
+
+    this.processes.delete(serviceId);
+    const started = this.start(database, serviceId, options);
+    return {
+      service: started.service,
+      previousPid,
+      restartedAt: started.startedAt
+    };
   }
 
   stopAll(database?: AppDatabase): void {
@@ -1014,5 +1054,18 @@ function stopChildProcess(child: ChildProcess | null, pid: number | null): void 
     process.kill(-pid, "SIGTERM");
   } catch {
     child?.kill("SIGTERM");
+  }
+}
+
+async function waitForProcessExit(pid: number, timeoutMs = 3000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (isProcessAlive(pid) && Date.now() < deadline) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 50);
+      timer.unref?.();
+    });
+  }
+  if (isProcessAlive(pid)) {
+    throw new ProjectServiceError("服务进程未能及时退出，无法安全重启", "project-service-restart-timeout", 409);
   }
 }

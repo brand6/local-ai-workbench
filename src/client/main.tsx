@@ -971,6 +971,7 @@ function App() {
           onClose={() => setProjectServicesOpen(false)}
           onRefresh={() => void runAction(loadProjectServices, "project-services-load")}
           onStart={(serviceId) => void runAction(() => startProjectServiceFromDialog(serviceId), "project-service-start")}
+          onRestart={(serviceId) => void runAction(() => restartProjectServiceFromDialog(serviceId), "project-service-restart")}
           onStop={(serviceId) => void runAction(() => stopProjectServiceFromDialog(serviceId), "project-service-stop")}
         />
       ) : null}
@@ -1435,6 +1436,12 @@ function App() {
     const result = await client.stopProjectService(serviceId);
     replaceProjectService(result.service);
     setMessage(`服务已关闭：${result.service.commandText}`);
+  }
+
+  async function restartProjectServiceFromDialog(serviceId: string) {
+    const result = await client.restartProjectService(serviceId);
+    replaceProjectService(result.service);
+    setMessage(`服务已重启：${result.service.commandText}`);
   }
 
   async function resumeSession(sessionId: string) {
@@ -3019,6 +3026,7 @@ function ProjectServicesDialog({
   onClose,
   onRefresh,
   onStart,
+  onRestart,
   onStop
 }: {
   services: ProjectServiceList | null;
@@ -3026,6 +3034,7 @@ function ProjectServicesDialog({
   onClose: () => void;
   onRefresh: () => void;
   onStart: (serviceId: string) => void;
+  onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
 }) {
   const rows = services?.services ?? [];
@@ -3057,6 +3066,7 @@ function ProjectServicesDialog({
                 service={service}
                 busy={busy}
                 onStart={onStart}
+                onRestart={onRestart}
                 onStop={onStop}
               />
             ))}
@@ -3071,11 +3081,13 @@ function ProjectServiceRow({
   service,
   busy,
   onStart,
+  onRestart,
   onStop
 }: {
   service: ProjectService;
   busy: boolean;
   onStart: (serviceId: string) => void;
+  onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
 }) {
   const running = service.status === "running";
@@ -3102,9 +3114,22 @@ function ProjectServiceRow({
           <dd>{service.scriptCommand}</dd>
         </dl>
       </div>
-      <button className={running ? "secondary" : "primary"} type="button" disabled={busy} onClick={() => (running ? onStop(service.serviceId) : onStart(service.serviceId))}>
-        {running ? "关闭" : "启动"}
-      </button>
+      <div className="project-service-actions">
+        {running ? (
+          <>
+            <button className="primary" type="button" disabled={busy} onClick={() => onRestart(service.serviceId)}>
+              重启
+            </button>
+            <button className="secondary" type="button" disabled={busy} onClick={() => onStop(service.serviceId)}>
+              关闭
+            </button>
+          </>
+        ) : (
+          <button className="primary" type="button" disabled={busy} onClick={() => onStart(service.serviceId)}>
+            启动
+          </button>
+        )}
+      </div>
       {service.status === "exited" ? (
         <div className="inline-warning" role="status">
           {typeof service.exitCode === "number" ? `服务已退出，退出码 ${service.exitCode}` : "服务已退出"}
