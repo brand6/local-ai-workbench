@@ -751,16 +751,9 @@ function launchProjectServiceProcess(database: AppDatabase, service: ProjectServ
 }
 
 function launchProjectServiceInBackground(service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    `Set-Location -LiteralPath ${quotePowerShell(service.cwd)}`,
-    `& cmd.exe /d /s /c ${quotePowerShell(service.commandText)}`,
-    "if ($null -eq $LASTEXITCODE) { exit 0 }",
-    "exit $LASTEXITCODE"
-  ].join("\r\n");
   const child = spawn(
-    "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShellCommand(script)],
+    "cmd.exe",
+    ["/d", "/s", "/c", service.commandText],
     {
       cwd: service.cwd,
       detached: true,

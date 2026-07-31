@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
+import { createConnection, createServer } from "node:net";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
@@ -335,13 +336,17 @@ describe("Project Services API", () => {
     const projectRoot = path.join(directory, "repo");
     const entryPath = path.join(projectRoot, "src", "host", "main.js");
     const preflightPath = path.join(projectRoot, "node_modules", "tsx", "dist", "preflight.cjs");
+    const port = await availableTcpPort();
     fs.mkdirSync(path.dirname(entryPath), { recursive: true });
     fs.mkdirSync(path.dirname(preflightPath), { recursive: true });
-    fs.writeFileSync(entryPath, "setInterval(() => {}, 1000);\n");
+    fs.writeFileSync(
+      entryPath,
+      `require("node:http").createServer((_request, response) => response.end("ok")).listen(${port}, "127.0.0.1");\n`
+    );
     fs.writeFileSync(preflightPath, "");
     fs.writeFileSync(
       path.join(projectRoot, "package.json"),
-      JSON.stringify({ name: "external-service", scripts: { dev: "tsx src/host/main.js" } })
+      JSON.stringify({ name: "external-service", scripts: { dev: "node src/host/main.js" } })
     );
     externalProcess = spawn(process.execPath, ["--require", preflightPath, "src/host/main.js"], { cwd: projectRoot, stdio: "ignore" });
     await new Promise<void>((resolve, reject) => {
@@ -351,10 +356,15 @@ describe("Project Services API", () => {
 
     context = new AppContext(directory);
     const app = await createHttpApp(context, { dev: false, serveClient: false });
-    await request(app)
+    const created = await request(app)
       .post("/api/projects")
       .send({ rootPath: projectRoot, includeSubdirectories: false })
       .expect(201);
+    await request(app)
+      .patch(`/api/projects/${created.body.project.id}`)
+      .send({ serviceBackgroundStart: true })
+      .expect(200);
+    await waitForTcpPort(port);
 
     const listed = await request(app).get("/api/project-services").expect(200);
     const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "external-service");
@@ -371,18 +381,29 @@ describe("Project Services API", () => {
 
     const restarted = await request(app)
       .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/restart`)
-      .send({ dryRun: true })
+      .send({})
       .expect(200);
     expect(restarted.body).toMatchObject({
-      service: { serviceId: service.serviceId, status: "running", pid: null },
+      service: { serviceId: service.serviceId, status: "running", backgroundStart: true },
       previousPid: externalProcess.pid
     });
+    expect(restarted.body.service.pid).toEqual(expect.any(Number));
     expect(restarted.body.restartedAt).toEqual(expect.any(String));
     if (externalProcess.exitCode === null) {
       await new Promise<void>((resolve) => externalProcess?.once("exit", () => resolve()));
     }
     expect(externalProcess.exitCode).not.toBeNull();
-  });
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const afterRestart = await request(app).get("/api/project-services").expect(200);
+    expect(afterRestart.body.services.find((candidate: { serviceId: string }) => candidate.serviceId === service.serviceId))
+      .toMatchObject({ status: "running", exitCode: null });
+    await waitForTcpPort(port);
+    await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/stop`)
+      .send({})
+      .expect(200);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }, 30_000);
   it.runIf(process.platform === "win32")("does not treat a linked worktree test host as the primary project service", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-worktree-process-api-"));
     const projectRoot = path.join(directory, "repo");
@@ -485,3 +506,36 @@ describe("Project Services API", () => {
     expect(started.body.service).toMatchObject({ serviceId: service.serviceId, status: "running", commandText: "start.bat" });
   });
 });
+
+async function availableTcpPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Failed to allocate TCP port");
+  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  return address.port;
+}
+
+async function waitForTcpPort(port: number, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const connected = await new Promise<boolean>((resolve) => {
+      const socket = createConnection({ host: "127.0.0.1", port });
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once("error", () => resolve(false));
+      socket.setTimeout(250, () => {
+        socket.destroy();
+        resolve(false);
+      });
+    });
+    if (connected) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`TCP port ${port} did not become ready within ${timeoutMs}ms`);
+}
