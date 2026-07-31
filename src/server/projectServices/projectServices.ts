@@ -78,6 +78,7 @@ export class ProjectServiceRuntime {
     const services = discoverProjectServices(database);
     this.rememberServices(services);
     externalNodeProcessSnapshot = null;
+    listeningPortSnapshot = null;
     this.hydrate(database, services);
     for (const service of services) this.adoptExternalService(database, service, true);
     this.writeRuntimeRegistry(database);
@@ -206,6 +207,7 @@ export class ProjectServiceRuntime {
         ...service,
         status: "running",
         pid: running.pid,
+        ports: listeningPortsForProcessTree(running.pid),
         startedAt: running.startedAt,
         stoppedAt: null,
         exitCode: null
@@ -215,6 +217,7 @@ export class ProjectServiceRuntime {
       ...service,
       status: running.stoppedByUser ? "stopped" : "exited",
       pid: running.pid,
+      ports: [],
       startedAt: running.startedAt,
       stoppedAt: running.stoppedAt,
       exitCode: running.exitCode
@@ -564,6 +567,7 @@ function projectService(input: {
     backgroundStart: input.project.serviceBackgroundStart,
     status: "stopped",
     pid: null,
+    ports: [],
     startedAt: null,
     stoppedAt: null,
     exitCode: null
@@ -912,6 +916,59 @@ interface ExternalNodeProcess {
 
 let externalNodeProcessSnapshot: { checkedAt: number; processes: ExternalNodeProcess[] } | null = null;
 const externalNodeProcessSnapshotTtlMs = 2000;
+let listeningPortSnapshot: { checkedAt: number; portsByPid: Map<number, number[]> } | null = null;
+const listeningPortSnapshotTtlMs = 2000;
+
+function listeningPortsForProcessTree(pid: number | null): number[] {
+  if (!pid || process.platform !== "win32") return [];
+
+  const processIds = new Set([pid]);
+  const nodeProcesses = listExternalNodeProcesses();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const processInfo of nodeProcesses) {
+      if (processIds.has(processInfo.pid) || !processIds.has(processInfo.parentPid)) continue;
+      processIds.add(processInfo.pid);
+      changed = true;
+    }
+  }
+
+  const portsByPid = listWindowsListeningPorts();
+  return [...new Set([...processIds].flatMap((processId) => portsByPid.get(processId) ?? []))].sort((left, right) => left - right);
+}
+
+function listWindowsListeningPorts(): Map<number, number[]> {
+  const now = Date.now();
+  if (listeningPortSnapshot && now - listeningPortSnapshot.checkedAt < listeningPortSnapshotTtlMs) {
+    return listeningPortSnapshot.portsByPid;
+  }
+
+  const portsByPid = new Map<number, number[]>();
+  const result = spawnSync("netstat.exe", ["-ano", "-p", "tcp"], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    timeout: 3000,
+    windowsHide: true
+  });
+  if (result.status === 0) {
+    for (const line of result.stdout.split(/\r?\n/u)) {
+      const fields = line.trim().split(/\s+/u);
+      if (fields.length < 5 || fields[0]?.toUpperCase() !== "TCP" || fields[3]?.toUpperCase() !== "LISTENING") continue;
+      const localAddress = fields[1] ?? "";
+      const port = Number.parseInt(localAddress.slice(localAddress.lastIndexOf(":") + 1), 10);
+      const ownerPid = Number.parseInt(fields[4] ?? "", 10);
+      if (!Number.isInteger(port) || port <= 0 || !Number.isInteger(ownerPid) || ownerPid <= 0) continue;
+      const ports = portsByPid.get(ownerPid) ?? [];
+      ports.push(port);
+      portsByPid.set(ownerPid, ports);
+    }
+  }
+
+  for (const ports of portsByPid.values()) ports.sort((left, right) => left - right);
+  listeningPortSnapshot = { checkedAt: now, portsByPid };
+  return portsByPid;
+}
 
 function findExternalServicePid(service: ProjectService, includeGeneric: boolean): number | null {
   if (isNextDevService(service)) {

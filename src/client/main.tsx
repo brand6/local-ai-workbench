@@ -3125,6 +3125,7 @@ function ProjectServiceRow({
           <span className="metric-pill">{service.scriptName}</span>
           <span className="metric-pill">{service.packageManager}</span>
           <span className={`metric-pill ${statusClass}`.trim()}>{statusText}</span>
+          {running && service.ports.length > 0 ? <span className="metric-pill strong">端口 {service.ports.join(", ")}</span> : null}
         </div>
         <dl className="project-service-meta">
           <dt>路径</dt>

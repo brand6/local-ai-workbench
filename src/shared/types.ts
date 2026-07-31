@@ -310,6 +310,7 @@ export interface ProjectService {
   backgroundStart: boolean;
   status: ProjectServiceStatus;
   pid: number | null;
+  ports: number[];
   startedAt: string | null;
   stoppedAt: string | null;
   exitCode: number | null;

@@ -368,7 +368,7 @@ describe("Project Services API", () => {
 
     const listed = await request(app).get("/api/project-services").expect(200);
     const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "external-service");
-    expect(service).toMatchObject({ status: "running", pid: externalProcess.pid });
+    expect(service).toMatchObject({ status: "running", pid: externalProcess.pid, ports: [port] });
 
     const startedAgain = await request(app)
       .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/start`)

@@ -1395,6 +1395,7 @@ describe("HomePage", () => {
     await waitFor(() => expect(clientMock.startProjectService).toHaveBeenCalledWith("service-dev"));
     expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已启动：npm run dev");
     expect(within(dialog).getByRole("button", { name: "重启" })).toBeInTheDocument();
+    expect(within(dialog).getByText("端口 3987")).toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getAllByRole("button", { name: "关闭" })).toHaveLength(2));
 
     fireEvent.click(within(dialog).getByRole("button", { name: "重启" }));
@@ -4463,6 +4464,7 @@ function projectServiceListFixture(): ProjectServiceList {
         backgroundStart: false,
         status: "stopped",
         pid: null,
+        ports: [],
         startedAt: null,
         stoppedAt: null,
         exitCode: null
@@ -4474,7 +4476,7 @@ function projectServiceListFixture(): ProjectServiceList {
 function projectServiceStartFixture(service = projectServiceListFixture().services[0]): ProjectServiceStartResult {
   const startedAt = "2026-06-01T00:00:00Z";
   return {
-    service: { ...service, status: "running", pid: 1234, startedAt, stoppedAt: null, exitCode: null },
+    service: { ...service, status: "running", pid: 1234, ports: [3987], startedAt, stoppedAt: null, exitCode: null },
     alreadyRunning: false,
     startedAt
   };
