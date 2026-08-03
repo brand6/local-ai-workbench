@@ -1359,11 +1359,12 @@ describe("HomePage", () => {
     const serviceList = projectServiceListFixture();
     const started = projectServiceStartFixture(serviceList.services[0]);
     const restarted = projectServiceRestartFixture(started.service);
-    clientMock.projectServices.mockResolvedValue(serviceList);
-    clientMock.updateProjectServiceBackground.mockResolvedValue({
-      ...projectFixture("E:\\ai-tools\\github-repo-manager"),
-      serviceBackgroundStart: true
+    let resolveBackgroundUpdate!: (project: Project) => void;
+    const backgroundUpdate = new Promise<Project>((resolve) => {
+      resolveBackgroundUpdate = resolve;
     });
+    clientMock.projectServices.mockResolvedValue(serviceList);
+    clientMock.updateProjectServiceBackground.mockReturnValue(backgroundUpdate);
     clientMock.startProjectService.mockResolvedValue(started);
     clientMock.restartProjectService.mockResolvedValue(restarted);
     clientMock.stopProjectService.mockResolvedValue(projectServiceStopFixture(restarted.service));
@@ -1389,6 +1390,14 @@ describe("HomePage", () => {
 
     await waitFor(() => expect(clientMock.updateProjectServiceBackground).toHaveBeenCalledWith("project-1", true));
     expect(backgroundStart).toBeChecked();
+    expect(backgroundStart).toBeDisabled();
+    expect(within(dialog).getAllByRole("button", { name: "关闭" })[0]).toBeEnabled();
+
+    resolveBackgroundUpdate({
+      ...projectFixture("E:\\ai-tools\\github-repo-manager"),
+      serviceBackgroundStart: true
+    });
+    await waitFor(() => expect(backgroundStart).toBeEnabled());
 
     fireEvent.click(within(dialog).getByRole("button", { name: "启动" }));
 

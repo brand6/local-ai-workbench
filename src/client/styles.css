@@ -497,6 +497,14 @@ label,
   white-space: nowrap;
 }
 
+.project-service-background-option input {
+  width: 16px;
+  min-height: auto;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
+
 .project-service-title {
   display: flex;
   flex-wrap: wrap;

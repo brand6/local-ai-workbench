@@ -239,6 +239,7 @@ function App() {
   const [refreshDialogOpen, setRefreshDialogOpen] = useState(false);
   const [projectServicesOpen, setProjectServicesOpen] = useState(false);
   const [projectServices, setProjectServices] = useState<ProjectServiceList | null>(null);
+  const [projectServiceBackgroundPending, setProjectServiceBackgroundPending] = useState<ReadonlySet<string>>(new Set());
   const [view, setView] = useState<AppView>("home");
   const [skillHub, setSkillHub] = useState<SkillHubList | null>(null);
   const [skillHubQuery, setSkillHubQuery] = useState("");
@@ -968,11 +969,10 @@ function App() {
         <ProjectServicesDialog
           services={projectServices}
           busy={busy}
+          backgroundPendingProjectIds={projectServiceBackgroundPending}
           onClose={() => setProjectServicesOpen(false)}
           onRefresh={() => void runAction(loadProjectServices, "project-services-load")}
-          onBackgroundStartChange={(projectId, enabled) =>
-            void runAction(() => updateProjectServiceBackgroundFromDialog(projectId, enabled), "project-service-background")
-          }
+          onBackgroundStartChange={(projectId, enabled) => void updateProjectServiceBackgroundFromDialog(projectId, enabled)}
           onStart={(serviceId) => void runAction(() => startProjectServiceFromDialog(serviceId), "project-service-start")}
           onRestart={(serviceId) => void runAction(() => restartProjectServiceFromDialog(serviceId), "project-service-restart")}
           onStop={(serviceId) => void runAction(() => stopProjectServiceFromDialog(serviceId), "project-service-stop")}
@@ -1436,16 +1436,45 @@ function App() {
   }
 
   async function updateProjectServiceBackgroundFromDialog(projectId: string, enabled: boolean) {
-    const project = await client.updateProjectServiceBackground(projectId, enabled);
+    const previousEnabled = projectServices?.services.find((service) => service.projectId === projectId)?.backgroundStart ?? !enabled;
+    setMessage("");
     setProjectServices((current) => {
       if (!current) return current;
       return {
         services: current.services.map((service) =>
-          service.projectId === projectId ? { ...service, backgroundStart: project.serviceBackgroundStart } : service
+          service.projectId === projectId ? { ...service, backgroundStart: enabled } : service
         )
       };
     });
-    setMessage(`${project.serviceBackgroundStart ? "已启用" : "已关闭"}后台启动：${project.rootPath}`);
+    setProjectServiceBackgroundPending((current) => new Set(current).add(projectId));
+    try {
+      const project = await client.updateProjectServiceBackground(projectId, enabled);
+      setProjectServices((current) => {
+        if (!current) return current;
+        return {
+          services: current.services.map((service) =>
+            service.projectId === projectId ? { ...service, backgroundStart: project.serviceBackgroundStart } : service
+          )
+        };
+      });
+      setMessage(`${project.serviceBackgroundStart ? "已启用" : "已关闭"}后台启动：${project.rootPath}`);
+    } catch (error) {
+      setProjectServices((current) => {
+        if (!current) return current;
+        return {
+          services: current.services.map((service) =>
+            service.projectId === projectId ? { ...service, backgroundStart: previousEnabled } : service
+          )
+        };
+      });
+      setMessage(error instanceof Error ? error.message : "后台启动设置保存失败");
+    } finally {
+      setProjectServiceBackgroundPending((current) => {
+        const next = new Set(current);
+        next.delete(projectId);
+        return next;
+      });
+    }
   }
 
   async function stopProjectServiceFromDialog(serviceId: string) {
@@ -3039,6 +3068,7 @@ function RefreshIndexDialog({
 function ProjectServicesDialog({
   services,
   busy,
+  backgroundPendingProjectIds,
   onClose,
   onRefresh,
   onBackgroundStartChange,
@@ -3048,6 +3078,7 @@ function ProjectServicesDialog({
 }: {
   services: ProjectServiceList | null;
   busy: boolean;
+  backgroundPendingProjectIds: ReadonlySet<string>;
   onClose: () => void;
   onRefresh: () => void;
   onBackgroundStartChange: (projectId: string, enabled: boolean) => void;
@@ -3083,6 +3114,7 @@ function ProjectServicesDialog({
                 key={service.serviceId}
                 service={service}
                 busy={busy}
+                backgroundPending={backgroundPendingProjectIds.has(service.projectId)}
                 onBackgroundStartChange={onBackgroundStartChange}
                 onStart={onStart}
                 onRestart={onRestart}
@@ -3099,6 +3131,7 @@ function ProjectServicesDialog({
 function ProjectServiceRow({
   service,
   busy,
+  backgroundPending,
   onBackgroundStartChange,
   onStart,
   onRestart,
@@ -3106,12 +3139,14 @@ function ProjectServiceRow({
 }: {
   service: ProjectService;
   busy: boolean;
+  backgroundPending: boolean;
   onBackgroundStartChange: (projectId: string, enabled: boolean) => void;
   onStart: (serviceId: string) => void;
   onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
 }) {
   const running = service.status === "running";
+  const rowBusy = busy || backgroundPending;
   const statusLabel = running ? "运行中" : service.status === "exited" ? "已退出" : "未运行";
   const statusClass = running ? "strong" : service.status === "exited" ? "warning" : "";
   const statusText = running && service.pid ? `${statusLabel} PID ${service.pid}` : statusLabel;
@@ -3141,22 +3176,22 @@ function ProjectServiceRow({
           <input
             type="checkbox"
             checked={service.backgroundStart}
-            disabled={busy}
+            disabled={rowBusy}
             onChange={(event) => onBackgroundStartChange(service.projectId, event.currentTarget.checked)}
           />
           <span>后台启动</span>
         </label>
         {running ? (
           <>
-            <button className="primary" type="button" disabled={busy} onClick={() => onRestart(service.serviceId)}>
+            <button className="primary" type="button" disabled={rowBusy} onClick={() => onRestart(service.serviceId)}>
               重启
             </button>
-            <button className="secondary" type="button" disabled={busy} onClick={() => onStop(service.serviceId)}>
+            <button className="secondary" type="button" disabled={rowBusy} onClick={() => onStop(service.serviceId)}>
               关闭
             </button>
           </>
         ) : (
-          <button className="primary" type="button" disabled={busy} onClick={() => onStart(service.serviceId)}>
+          <button className="primary" type="button" disabled={rowBusy} onClick={() => onStart(service.serviceId)}>
             启动
           </button>
         )}
