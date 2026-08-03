@@ -1399,6 +1399,13 @@ describe("HomePage", () => {
     });
     await waitFor(() => expect(backgroundStart).toBeEnabled());
 
+    clientMock.updateProjectServiceBackground.mockRejectedValueOnce(new Error("后台启动设置保存失败"));
+    fireEvent.click(backgroundStart);
+    expect(backgroundStart).not.toBeChecked();
+    await waitFor(() => expect(backgroundStart).toBeChecked());
+    expect(backgroundStart).toBeEnabled();
+    expect(container.querySelector(".toast-notice")).toHaveTextContent("后台启动设置保存失败");
+
     fireEvent.click(within(dialog).getByRole("button", { name: "启动" }));
 
     await waitFor(() => expect(clientMock.startProjectService).toHaveBeenCalledWith("service-dev"));
