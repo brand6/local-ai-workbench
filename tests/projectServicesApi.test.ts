@@ -332,6 +332,92 @@ describe("Project Services API", () => {
       .expect(200);
     expect(startedAgain.body).toMatchObject({ alreadyRunning: true, service: { serviceId: service.serviceId, status: "running", pid: process.pid } });
   });
+  it.runIf(process.platform === "win32")("adopts a uniquely matching external service with a relative Node entry point", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-relative-external-api-"));
+    const projectRoot = path.join(directory, "repo");
+    const entryPath = path.join(projectRoot, "dist", "host", "main.js");
+    const port = await availableTcpPort();
+    fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+    fs.writeFileSync(
+      entryPath,
+      `require("node:http").createServer((_request, response) => response.end("ok")).listen(${port}, "127.0.0.1");\n`
+    );
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({
+        name: "relative-host-service",
+        scripts: {
+          "dev:host": "node src/host/main.js",
+          start: "node dist/host/main.js"
+        }
+      })
+    );
+    externalProcess = spawn(process.execPath, ["dist/host/main.js"], { cwd: projectRoot, stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => {
+      externalProcess?.once("spawn", resolve);
+      externalProcess?.once("error", reject);
+    });
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+    await waitForTcpPort(port);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const services = listed.body.services.filter(
+      (service: { packageName: string }) => service.packageName === "relative-host-service"
+    );
+    expect(services.find((service: { scriptName: string }) => service.scriptName === "dev:host")).toMatchObject({ status: "stopped" });
+    expect(services.find((service: { scriptName: string }) => service.scriptName === "start")).toMatchObject({
+      status: "running",
+      pid: externalProcess.pid,
+      ports: [port]
+    });
+  });
+  it.runIf(process.platform === "win32")("does not adopt a relative Node entry point shared by multiple registered projects", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-ambiguous-relative-api-"));
+    const roots = [path.join(directory, "repo-a"), path.join(directory, "repo-b")];
+    const port = await availableTcpPort();
+    for (const [index, projectRoot] of roots.entries()) {
+      const entryPath = path.join(projectRoot, "dist", "server.js");
+      fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+      fs.writeFileSync(
+        entryPath,
+        index === 1
+          ? `require("node:http").createServer((_request, response) => response.end("ok")).listen(${port}, "127.0.0.1");\n`
+          : "setInterval(() => {}, 1000);\n"
+      );
+      fs.writeFileSync(
+        path.join(projectRoot, "package.json"),
+        JSON.stringify({ name: `ambiguous-service-${index}`, scripts: { start: "node dist/server.js" } })
+      );
+    }
+    externalProcess = spawn(process.execPath, ["dist/server.js"], { cwd: roots[1], stdio: "ignore" });
+    await new Promise<void>((resolve, reject) => {
+      externalProcess?.once("spawn", resolve);
+      externalProcess?.once("error", reject);
+    });
+
+    context = new AppContext(directory);
+    const app = await createHttpApp(context, { dev: false, serveClient: false });
+    for (const projectRoot of roots) {
+      await request(app)
+        .post("/api/projects")
+        .send({ rootPath: projectRoot, includeSubdirectories: false })
+        .expect(201);
+    }
+    await waitForTcpPort(port);
+
+    const listed = await request(app).get("/api/project-services").expect(200);
+    expect(
+      listed.body.services
+        .filter((service: { packageName: string }) => service.packageName.startsWith("ambiguous-service-"))
+        .map((service: { status: string }) => service.status)
+    ).toEqual(["stopped", "stopped"]);
+  });
   it.runIf(process.platform === "win32")("adopts and restarts an externally running Node package service", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-external-api-"));
     const projectRoot = path.join(directory, "repo");

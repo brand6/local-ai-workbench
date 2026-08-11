@@ -80,7 +80,7 @@ export class ProjectServiceRuntime {
     externalNodeProcessSnapshot = null;
     listeningPortSnapshot = null;
     this.hydrate(database, services);
-    for (const service of services) this.adoptExternalService(database, service, true);
+    for (const service of services) this.adoptExternalService(database, service, true, services);
     this.writeRuntimeRegistry(database);
     return { services: services.map((service) => this.withRuntimeStatus(service)) };
   }
@@ -94,7 +94,7 @@ export class ProjectServiceRuntime {
     if (existing && this.isRunning(existing)) {
       return { service: this.withRuntimeStatus(service), alreadyRunning: true, startedAt: existing.startedAt };
     }
-    const adopted = this.adoptExternalService(database, service, true);
+    const adopted = this.adoptExternalService(database, service, true, [...this.knownServices.values()]);
     if (adopted && this.isRunning(adopted)) {
       return { service: this.withRuntimeStatus(service), alreadyRunning: true, startedAt: adopted.startedAt };
     }
@@ -167,7 +167,7 @@ export class ProjectServiceRuntime {
     let existing = this.processes.get(serviceId);
     if (existing) this.refreshExitState(existing);
     if (!existing || !this.isRunning(existing)) {
-      existing = this.adoptExternalService(database, service, true) ?? undefined;
+      existing = this.adoptExternalService(database, service, true, [...this.knownServices.values()]) ?? undefined;
     }
 
     const previousPid = existing && this.isRunning(existing) ? existing.pid : null;
@@ -256,15 +256,24 @@ export class ProjectServiceRuntime {
     writeRuntimeRegistryPath(runtimeRegistryPath(database), this.persistedRecords());
   }
 
-  private adoptExternalService(database: AppDatabase, service: ProjectService, includeGeneric = false): RunningProjectService | null {
+  private adoptExternalService(
+    database: AppDatabase,
+    service: ProjectService,
+    includeGeneric = false,
+    peerServices: ProjectService[] = [service]
+  ): RunningProjectService | null {
     const existing = this.processes.get(service.serviceId);
     if (existing) {
       this.refreshExitState(existing);
       if (this.isRunning(existing)) return existing;
     }
 
-    const pid = findExternalServicePid(service, includeGeneric);
+    const pid = findExternalServicePid(service, includeGeneric, peerServices);
     if (!pid) return null;
+    const claimedByAnotherService = [...this.processes.values()].some(
+      (running) => running.serviceId !== service.serviceId && running.pid === pid && this.isRunning(running)
+    );
+    if (claimedByAnotherService) return null;
     const running: RunningProjectService = {
       serviceId: service.serviceId,
       child: null,
@@ -964,7 +973,7 @@ function listWindowsListeningPorts(): Map<number, number[]> {
   return portsByPid;
 }
 
-function findExternalServicePid(service: ProjectService, includeGeneric: boolean): number | null {
+function findExternalServicePid(service: ProjectService, includeGeneric: boolean, peerServices: ProjectService[]): number | null {
   if (isNextDevService(service)) {
     const nextPackagePath = path.join(service.cwd, "node_modules", "next");
     if (fs.existsSync(nextPackagePath)) {
@@ -989,15 +998,54 @@ function findExternalServicePid(service: ProjectService, includeGeneric: boolean
     if (hasConflictingWorkspaceRunner(service, processInfo, externalProcesses)) continue;
     return processInfo.pid;
   }
-  return null;
+
+  const relativeEntryPoints = relativeNodeScriptEntryPoints(service.scriptCommand);
+  if (relativeEntryPoints.length === 0) return null;
+  const relativeMatches = externalProcesses.filter((processInfo) => {
+    if (!isProcessAlive(processInfo.pid)) return false;
+    if (!commandHasExactRelativeEntryPoint(processInfo.commandLine, relativeEntryPoints)) return false;
+    return !hasConflictingWorkspaceRunner(service, processInfo, externalProcesses);
+  });
+  if (relativeMatches.length !== 1) return null;
+
+  const matchedProcess = relativeMatches[0];
+  if (!matchedProcess) return null;
+  const competingService = peerServices.some((candidate) => {
+    if (candidate.serviceId === service.serviceId) return false;
+    const candidateEntryPoints = relativeNodeScriptEntryPoints(candidate.scriptCommand);
+    return commandHasExactRelativeEntryPoint(matchedProcess.commandLine, candidateEntryPoints);
+  });
+  return competingService ? null : matchedProcess.pid;
 }
 
 function nodeScriptEntryPointNeedles(scriptCommand: string): string[] {
-  const tokens = scriptCommand.match(/(?:"[^"]+"|'[^']+'|[^\s]+)/gu) ?? [];
-  return tokens
-    .map((token) => token.replace(/^["']|["']$/gu, ""))
+  return commandTokens(scriptCommand)
     .filter((token) => /\.[cm]?[jt]sx?$/iu.test(token))
     .map(processCommandText);
+}
+
+function relativeNodeScriptEntryPoints(scriptCommand: string): string[] {
+  return nodeScriptEntryPointNeedles(scriptCommand)
+    .filter((entryPoint) => !path.win32.isAbsolute(entryPoint))
+    .map(relativeEntryPointIdentity);
+}
+
+function commandHasExactRelativeEntryPoint(commandLine: string, entryPoints: string[]): boolean {
+  if (entryPoints.length === 0) return false;
+  const commandEntries = new Set(
+    commandTokens(commandLine)
+      .filter((token) => !path.win32.isAbsolute(token))
+      .map(relativeEntryPointIdentity)
+  );
+  return entryPoints.some((entryPoint) => commandEntries.has(entryPoint));
+}
+
+function commandTokens(commandLine: string): string[] {
+  return (commandLine.match(/(?:"[^"]+"|'[^']+'|[^\s]+)/gu) ?? []).map((token) => token.replace(/^["']|["']$/gu, ""));
+}
+
+function relativeEntryPointIdentity(value: string): string {
+  return processCommandText(value).replace(/^\.\\/u, "");
 }
 
 function hasConflictingWorkspaceRunner(
