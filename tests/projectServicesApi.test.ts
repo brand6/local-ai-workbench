@@ -138,6 +138,15 @@ describe("Project Services API", () => {
           status: "stopped"
         }),
         expect.objectContaining({
+          packageName: "root-service",
+          scriptName: "start",
+          scriptCommand: "node dist/server.js",
+          packageManager: "npm",
+          commandText: "npm run start",
+          cwd: projectRoot,
+          status: "stopped"
+        }),
+        expect.objectContaining({
           packageName: "app-service",
           scriptName: "start",
           scriptCommand: "node server.js",
@@ -145,14 +154,6 @@ describe("Project Services API", () => {
           commandText: "pnpm run start",
           cwd: appRoot,
           status: "stopped"
-        })
-      ])
-    );
-    expect(listed.body.services).not.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          packageName: "root-service",
-          scriptName: "start"
         })
       ])
     );
@@ -222,7 +223,7 @@ describe("Project Services API", () => {
     expect(started.body.service).toMatchObject({ serviceId: service.serviceId, scriptCommand: updatedScript, status: "running" });
     expect(listProjects).not.toHaveBeenCalled();
   });
-  it("prefers a dev script family over the built start script for the same target", async () => {
+  it("lists dev and start script families as separate cards for the same target", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-dev-family-api-"));
     const projectRoot = path.join(directory, "repo");
     fs.mkdirSync(projectRoot, { recursive: true });
@@ -245,11 +246,11 @@ describe("Project Services API", () => {
       .expect(201);
 
     const listed = await request(app).get("/api/project-services").expect(200);
-    expect(
-      listed.body.services
-        .filter((service: { packageName: string }) => service.packageName === "host-service")
-        .map((service: { scriptName: string }) => service.scriptName)
-    ).toEqual(["dev:host"]);
+    const services = listed.body.services.filter(
+      (service: { packageName: string }) => service.packageName === "host-service"
+    );
+    expect(services.map((service: { scriptName: string }) => service.scriptName)).toEqual(["dev:host", "start"]);
+    expect(new Set(services.map((service: { serviceId: string }) => service.serviceId)).size).toBe(2);
   });
   it("hides linked worktree services when the primary worktree is registered", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-worktree-api-"));

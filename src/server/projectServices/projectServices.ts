@@ -605,13 +605,7 @@ function packageScripts(packageJson: PackageJson): Record<string, string> {
 
 function startScriptNames(scripts: Record<string, string>): string[] {
   const scriptNames = Object.keys(scripts).filter(isStartScriptName);
-  const hasDevScript = scriptNames.some((scriptName) => isScriptFamily(scriptName, "dev"));
-  const visibleScripts = hasDevScript ? scriptNames.filter((scriptName) => !isScriptFamily(scriptName, "start")) : scriptNames;
-  return visibleScripts.sort((left, right) => scriptRank(left) - scriptRank(right) || left.localeCompare(right));
-}
-
-function isScriptFamily(scriptName: string, family: string): boolean {
-  return scriptName === family || scriptName.startsWith(`${family}:`);
+  return scriptNames.sort((left, right) => scriptRank(left) - scriptRank(right) || left.localeCompare(right));
 }
 
 function isStartScriptName(scriptName: string): boolean {

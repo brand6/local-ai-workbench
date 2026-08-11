@@ -1426,6 +1426,21 @@ describe("HomePage", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "启动" })).toBeInTheDocument());
   });
 
+  it("closes the project services launcher only when clicking outside the dialog", async () => {
+    render(<App />);
+
+    await screen.findByText("还没有项目");
+    fireEvent.click(screen.getByRole("button", { name: "启动" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "启动项目" });
+    fireEvent.click(dialog);
+    expect(dialog).toBeInTheDocument();
+
+    const backdrop = dialog.parentElement as HTMLElement;
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole("dialog", { name: "启动项目" })).not.toBeInTheDocument();
+  });
+
   it("opens settings instead of showing the working directory in the topbar", async () => {
     clientMock.pickDirectory.mockResolvedValueOnce({ path: "C:\\tmp\\local-ai-workbench-next", cancelled: false });
     render(<App />);

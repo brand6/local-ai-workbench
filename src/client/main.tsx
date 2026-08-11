@@ -3088,7 +3088,13 @@ function ProjectServicesDialog({
 }) {
   const rows = services?.services ?? [];
   return (
-    <div className="settings-backdrop" role="presentation">
+    <div
+      className="settings-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (!busy && event.target === event.currentTarget) onClose();
+      }}
+    >
       <section className="settings-dialog project-services-dialog" role="dialog" aria-modal="true" aria-labelledby="project-services-title">
         <header>
           <div>
