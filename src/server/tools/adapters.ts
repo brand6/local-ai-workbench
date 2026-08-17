@@ -6,6 +6,19 @@ import type { AppConfig, LaunchCommand, ProjectResourceDirectoryPreference, Sess
 import type { SkillTargetOptions, ToolAdapter } from "./toolAdapter.js";
 
 function status(adapter: ToolAdapter, config: AppConfig): ToolStatus {
+  if (!adapter.capabilities.launchNew && !adapter.capabilities.scanHistory && !adapter.capabilities.resume) {
+    return {
+      toolId: adapter.id,
+      command: config.tools[adapter.id]?.command ?? defaultCommands[adapter.id],
+      available: false,
+      supported: false,
+      visibleInProjectUi: false,
+      capabilities: adapter.capabilities,
+      reason: "已停止 CLI 支持",
+      sessionSources: []
+    };
+  }
+
   const command = configuredCommand(config, adapter.id);
   const available = commandAvailable(command);
   return {
@@ -46,6 +59,7 @@ const skillDirectoryPartsByTool: Partial<Record<ToolId, SkillDirectoryParts>> = 
   kilo: { private: [".kilo", "skills"], public: [[".agents", "skills"], [".claude", "skills"]] },
   qwen: { private: [".qwen", "skills"] },
   kimi: { private: [".kimi-code", "skills"], public: [[".agents", "skills"]] },
+  grok: { private: [".grok", "skills"], public: [[".agents", "skills"]] },
   qoder: { private: [".qoder", "skills"] },
   codebuddy: { private: [".codebuddy", "skills"] },
   copilot: { private: [".github", "skills"], public: [[".agents", "skills"], [".claude", "skills"]] },
@@ -117,6 +131,7 @@ const defaultCommands: Record<ToolId, string> = {
   kilo: "kilo",
   qwen: "qwen",
   kimi: "kimi",
+  grok: "grok",
   qoder: "qodercli",
   codebuddy: "codebuddy",
   copilot: "copilot",
@@ -239,8 +254,8 @@ export const kiloAdapter: ToolAdapter = {
   id: "kilo",
   parserVersion: "kilo-sqlite-v1",
   sourceFormat: "kilo-sqlite",
-  capabilities: { launchNew: true, scanHistory: true, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(env = process.env): string[] {
     const home = os.homedir();
     const dataDir =
@@ -321,12 +336,39 @@ export const kimiAdapter: ToolAdapter = {
   }
 };
 
+export const grokAdapter: ToolAdapter = {
+  id: "grok",
+  parserVersion: "grok-build-summary-v1",
+  sourceFormat: "grok-build-summary",
+  capabilities: { launchNew: true, scanHistory: true, resume: true },
+  visibleInProjectUi: true,
+  defaultSessionSources(env = process.env): string[] {
+    const home = os.homedir();
+    const grokHome = env.GROK_HOME ?? path.join(home, ".grok");
+    return [existing(grokHome, "sessions")];
+  },
+  skillTarget(projectRoot: string, options?: SkillTargetOptions) {
+    return preferredProjectSkillDirectory("grok", projectRoot, options);
+  },
+  detect(config: AppConfig): ToolStatus {
+    return status(this, config);
+  },
+  buildNewSessionCommand(config: AppConfig, cwd: string): LaunchCommand {
+    return { command: configuredCommand(config, "grok"), args: [], cwd };
+  },
+  buildResumeCommand(config: AppConfig, session: SessionEntry): LaunchCommand {
+    if (!session.nativeSessionId) throw new Error("Grok Build session is missing native session id");
+    if (!session.originalCwd) throw new Error("Grok Build session is missing cwd");
+    return { command: configuredCommand(config, "grok"), args: ["--resume", session.nativeSessionId], cwd: session.originalCwd };
+  }
+};
+
 export const qoderAdapter: ToolAdapter = {
   id: "qoder",
   parserVersion: "qoder-json-v1",
   sourceFormat: "qoder-json",
-  capabilities: { launchNew: true, scanHistory: true, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(env = process.env): string[] {
     const home = os.homedir();
     const qoderHome = env.QODER_HOME ?? path.join(home, ".qoder");
@@ -379,8 +421,8 @@ export const copilotAdapter: ToolAdapter = {
   id: "copilot",
   parserVersion: "copilot-jsonl-v1",
   sourceFormat: "copilot-jsonl",
-  capabilities: { launchNew: true, scanHistory: true, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(env = process.env): string[] {
     const home = os.homedir();
     const copilotHome = env.COPILOT_HOME ?? path.join(home, ".copilot");
@@ -406,8 +448,8 @@ export const cursorAdapter: ToolAdapter = {
   id: "cursor",
   parserVersion: "cursor-json-v1",
   sourceFormat: "cursor-json",
-  capabilities: { launchNew: true, scanHistory: true, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(env = process.env): string[] {
     const home = os.homedir();
     const cursorHome = env.CURSOR_HOME ?? path.join(home, ".cursor");
@@ -433,8 +475,8 @@ export const antigravityAdapter: ToolAdapter = {
   id: "antigravity",
   parserVersion: "antigravity-json-v1",
   sourceFormat: "antigravity-json",
-  capabilities: { launchNew: true, scanHistory: true, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(env = process.env): string[] {
     const home = os.homedir();
     const geminiHome = env.GEMINI_HOME ?? path.join(home, ".gemini");
@@ -468,8 +510,8 @@ export const traeAdapter: ToolAdapter = {
   id: "trae",
   parserVersion: "trae-cli-undocumented-v1",
   sourceFormat: "trae-cli-undocumented",
-  capabilities: { launchNew: true, scanHistory: false, resume: true },
-  visibleInProjectUi: true,
+  capabilities: { launchNew: false, scanHistory: false, resume: false },
+  visibleInProjectUi: false,
   defaultSessionSources(): string[] {
     return [];
   },
@@ -551,6 +593,7 @@ export const toolAdapters: Record<ToolId, ToolAdapter> = {
   kilo: kiloAdapter,
   qwen: qwenAdapter,
   kimi: kimiAdapter,
+  grok: grokAdapter,
   qoder: qoderAdapter,
   codebuddy: codeBuddyAdapter,
   copilot: copilotAdapter,

@@ -286,13 +286,6 @@ const builtInClis: BuiltInCli[] = [
     channels: [providerChannel("opencode:npm", "npm", "opencode-ai")]
   },
   {
-    cliId: "kilo",
-    displayName: "Kilo Code CLI",
-    kind: "project-tool",
-    commandNames: ["kilo"],
-    channels: [providerChannel("kilo:npm", "npm", "@kilocode/cli")]
-  },
-  {
     cliId: "qwen",
     displayName: "Qwen Code",
     kind: "project-tool",
@@ -317,11 +310,26 @@ const builtInClis: BuiltInCli[] = [
     ]
   },
   {
-    cliId: "qoder",
-    displayName: "Qoder",
+    cliId: "grok",
+    displayName: "Grok Build",
     kind: "project-tool",
-    commandNames: ["qodercli", "qoder"],
-    channels: [providerChannel("qoder:npm", "npm", "@qoder-ai/qodercli")]
+    commandNames: ["grok"],
+    windowsPathHints: ["%USERPROFILE%\\.grok\\bin\\grok.exe"],
+    channels: [
+      {
+        ...installerCommandChannel("grok:official-windows", "official install script: Windows PowerShell", "grok", [
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          "irm https://x.ai/cli/install.ps1 | iex"
+        ]),
+        updateCommand: ["grok", "update"],
+        checkCommand: ["grok", "update", "--check"],
+        metadata: { docsUrl: "https://docs.x.ai/build/cli/reference" }
+      }
+    ]
   },
   {
     cliId: "codebuddy",
@@ -329,72 +337,6 @@ const builtInClis: BuiltInCli[] = [
     kind: "project-tool",
     commandNames: ["codebuddy"],
     channels: [providerChannel("codebuddy:npm", "npm", "@tencent-ai/codebuddy-code")]
-  },
-  {
-    cliId: "copilot",
-    displayName: "GitHub Copilot CLI",
-    kind: "project-tool",
-    commandNames: ["copilot"],
-    channels: [providerChannel("copilot:npm", "npm", "@github/copilot")]
-  },
-  {
-    cliId: "cursor",
-    displayName: "Cursor Agent",
-    kind: "project-tool",
-    commandNames: ["cursor-agent"],
-    windowsPathHints: ["%LOCALAPPDATA%\\cursor-agent\\cursor-agent.cmd"],
-    channels: [
-      installerCommandChannel("cursor:official-windows", "official install script: Windows PowerShell", "cursor-agent", [
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        "iex (irm 'https://cursor.com/install?win32=true')"
-      ])
-    ]
-  },
-  {
-    cliId: "antigravity",
-    displayName: "Antigravity",
-    kind: "project-tool",
-    commandNames: ["agy"],
-    windowsPathHints: ["%LOCALAPPDATA%\\agy\\bin\\agy.exe"],
-    channels: [
-      installerCommandChannel("antigravity:official-windows", "official install script: Windows PowerShell", "agy", [
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-Command",
-        "iex (irm 'https://antigravity.google/cli/install.ps1')"
-      ])
-    ]
-  },
-  {
-    cliId: "trae",
-    displayName: "TRAE CLI",
-    kind: "project-tool",
-    commandNames: ["traecli", "trae-cli", "ta"],
-    windowsPathHints: [
-      "%LOCALAPPDATA%\\trae-cli\\bin\\traecli.exe",
-      "%LOCALAPPDATA%\\trae-cli\\bin\\trae-cli.exe",
-      "%LOCALAPPDATA%\\trae-cli\\bin\\ta.exe"
-    ],
-    channels: [
-      {
-        ...installerCommandChannel("trae:official-windows", "official install script: Windows PowerShell", "traecli", [
-          "powershell",
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-Command",
-          "irm https://trae.cn/trae-cli/install.ps1 | iex"
-        ]),
-        updateCommand: ["traecli", "update"],
-        metadata: { docsUrl: "https://docs.trae.cn/cli_get-started-with-trae-cli" }
-      }
-    ]
   },
   {
     cliId: "lark-cli",

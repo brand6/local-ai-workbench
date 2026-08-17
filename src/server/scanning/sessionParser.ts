@@ -399,6 +399,7 @@ function sessionIdKeys(toolId: ToolId): string[] {
   if (toolId === "cline") return ["taskId", "task_id", "sessionId", "session_id", "conversationId", "id"];
   if (toolId === "qwen") return ["session_id", "sessionId", "conversation_id", "conversationId", "id", "uuid"];
   if (toolId === "kimi") return ["session_id", "sessionId", "conversation_id", "conversationId", "id", "uuid"];
+  if (toolId === "grok") return ["session_id", "sessionId", "id"];
   if (toolId === "opencode") return ["sessionID", "sessionId", "session_id", "conversationId", "id"];
   if (toolId === "qoder") return ["sessionId", "session_id", "conversationId", "id"];
   if (toolId === "codebuddy") return ["sessionId", "session_id", "conversationId", "conversation_id", "id", "uuid"];
@@ -458,6 +459,7 @@ function findSessionTitle(events: unknown[]): string | null {
       directString(record, "conversationTitle") ??
       directString(record, "chatTitle") ??
       directString(record, "sessionTitle") ??
+      directString(record, "generated_title") ??
       directString(record, "description");
     if (title) return title;
 
@@ -487,7 +489,7 @@ function findSessionSummary(events: unknown[]): string | null {
   for (const event of events) {
     if (!event || typeof event !== "object" || Array.isArray(event)) continue;
     const record = event as Record<string, unknown>;
-    const summary = directString(record, "summary") ?? directString(record, "synopsis");
+    const summary = directString(record, "summary") ?? directString(record, "session_summary") ?? directString(record, "synopsis");
     if (summary) return compactText(summary);
   }
 
@@ -553,6 +555,7 @@ function findSessionCwd(events: unknown[]): string | null {
   const nestedPaths = [
     ["session_meta", "payload", "cwd"],
     ["sessionMeta", "cwd"],
+    ["info", "cwd"],
     ["workspace", "cwd"],
     ["workspace", "root"],
     ["workspace", "path"],

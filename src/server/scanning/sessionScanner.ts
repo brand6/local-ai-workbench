@@ -357,6 +357,7 @@ function sessionFiles(adapter: ToolAdapter, source: string): string[] {
 }
 
 function isSessionFile(adapter: ToolAdapter, file: string): boolean {
+  if (adapter.id === "grok") return path.basename(file).toLowerCase() === "summary.json";
   if (adapter.id === "deepcode") return isDeepcodeSessionIndex(file);
   if (adapter.id === "reasonix") return isReasonixSessionFile(file);
   if (adapter.id === "cursor") return isCursorSessionFile(file);

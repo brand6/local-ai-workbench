@@ -55,19 +55,14 @@ describe("CliHub", () => {
     const allChannels = clihub.clis.flatMap((cli) => cli.channels);
 
     expect(clihub.clis.filter((cli) => cli.kind === "project-tool").map((cli) => cli.cliId)).toEqual([
-      "antigravity",
       "claude",
       "cline",
       "codebuddy",
       "codex",
-      "cursor",
-      "copilot",
-      "kilo",
+      "grok",
       "kimi",
       "opencode",
-      "qoder",
-      "qwen",
-      "trae"
+      "qwen"
     ]);
     expect(clihub.clis.filter((cli) => cli.kind === "custom").map((cli) => cli.cliId)).toEqual(["deepcode", "reasonix"]);
     expect(clihub.clis.map((cli) => cli.cliId)).not.toEqual(expect.arrayContaining(["aider"]));
@@ -97,15 +92,19 @@ describe("CliHub", () => {
         })
       ])
     );
-    expect(channels("qoder")).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          channelId: "qoder:npm",
-          provider: "npm",
-          packageId: "@qoder-ai/qodercli",
-          installCommand: ["npm", "install", "-g", "@qoder-ai/qodercli"]
-        })
-      ])
+    expect(channels("grok")).toEqual([
+      expect.objectContaining({
+        channelId: "grok:official-windows",
+        provider: "installer-command",
+        packageId: "grok",
+        installCommand: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://x.ai/cli/install.ps1 | iex"],
+        updateCommand: ["grok", "update"],
+        checkCommand: ["grok", "update", "--check"],
+        metadata: { docsUrl: "https://docs.x.ai/build/cli/reference" }
+      })
+    ]);
+    expect(clihub.clis.map((cli) => cli.cliId)).not.toEqual(
+      expect.arrayContaining(["antigravity", "copilot", "cursor", "kilo", "qoder", "trae"])
     );
     expect(channels("codegraph")).toEqual(
       expect.arrayContaining([
@@ -174,44 +173,6 @@ describe("CliHub", () => {
         })
       ])
     );
-    expect(channels("kilo")).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          channelId: "kilo:npm",
-          provider: "npm",
-          packageId: "@kilocode/cli",
-          installCommand: ["npm", "install", "-g", "@kilocode/cli"]
-        })
-      ])
-    );
-    expect(channels("cursor")).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          channelId: "cursor:official-windows",
-          provider: "installer-command",
-          installCommand: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "iex (irm 'https://cursor.com/install?win32=true')"]
-        })
-      ])
-    );
-    expect(channels("antigravity")).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          channelId: "antigravity:official-windows",
-          provider: "installer-command",
-          installCommand: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "iex (irm 'https://antigravity.google/cli/install.ps1')"]
-        })
-      ])
-    );
-    expect(channels("trae")).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          channelId: "trae:official-windows",
-          provider: "installer-command",
-          installCommand: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://trae.cn/trae-cli/install.ps1 | iex"],
-          updateCommand: ["traecli", "update"],
-          metadata: { docsUrl: "https://docs.trae.cn/cli_get-started-with-trae-cli" }
-        })
-      ])
     );
     db.close();
   });
@@ -220,18 +181,18 @@ describe("CliHub", () => {
     directory = testDir("clihub-stale-channels");
     const db = new AppDatabase(directory);
     listCliHub(db);
-    const antigravity = db.getCliHubCli("antigravity");
-    if (!antigravity) throw new Error("missing antigravity fixture");
+    const grok = db.getCliHubCli("grok");
+    if (!grok) throw new Error("missing grok fixture");
     db.upsertCliHubCli({
-      ...antigravity,
+      ...grok,
       channels: [
-        ...antigravity.channels,
+        ...grok.channels,
         {
-          channelId: "antigravity:official-posix",
+          channelId: "grok:official-posix",
           provider: "installer-command",
           label: "official install script: macOS/Linux",
-          packageId: "agy",
-          installCommand: ["bash", "-lc", "curl -fsSL https://antigravity.google/cli/install.sh | bash"],
+          packageId: "grok",
+          installCommand: ["bash", "-lc", "curl -fsSL https://x.ai/cli/install.sh | bash"],
           updateCommand: null,
           checkCommand: null,
           appManaged: false,
@@ -254,9 +215,9 @@ describe("CliHub", () => {
     });
 
     const refreshed = listCliHub(db);
-    const channels = refreshed.clis.find((cli) => cli.cliId === "antigravity")?.channels ?? [];
+    const channels = refreshed.clis.find((cli) => cli.cliId === "grok")?.channels ?? [];
 
-    expect(channels.map((channel) => channel.channelId)).not.toContain("antigravity:official-posix");
+    expect(channels.map((channel) => channel.channelId)).not.toContain("grok:official-posix");
     expect(channels.map((channel) => channel.channelId)).toContain("custom:winget:test");
 
     db.close();
@@ -410,34 +371,33 @@ describe("CliHub", () => {
     db.close();
   });
 
-  it("discovers Qoder through qodercli and checks npm updates", async () => {
-    directory = testDir("clihub-qoder-qodercli-update");
+  it("discovers Grok and checks updates through its official channel", async () => {
+    directory = testDir("clihub-grok-update");
     const db = new AppDatabase(directory);
     listCliHub(db);
-    const qoderPath = "C:\\Users\\tester\\AppData\\Roaming\\npm\\qodercli.cmd";
+    const grokPath = path.join(directory, "grok.exe");
     const runner = new FakeCliRunner({
-      lookups: {
-        qoder: [],
-        qodercli: [qoderPath]
-      },
+      lookups: { grok: [grokPath] },
       runs: {
-        [`${qoderPath} --version`]: { exitCode: 0, stdout: "qodercli 1.2.3", stderr: "" },
-        "npm outdated -g --json @qoder-ai/qodercli": { exitCode: 0, stdout: "{}", stderr: "" }
+        [`${grokPath} --version`]: { exitCode: 0, stdout: "grok 0.1.42", stderr: "" },
+        "grok update --check": { exitCode: 0, stdout: "already up to date", stderr: "" }
       }
     });
 
-    await refreshCliHubDiscovery(db, "qoder", { commandRunner: runner });
-    expect(db.getCliHubCli("qoder")).toMatchObject({
-      availabilityState: "available",
-      version: "qodercli 1.2.3",
-      currentProvider: { provider: "npm", packageId: "@qoder-ai/qodercli", confidence: "high" }
+    await refreshCliHubDiscovery(db, "grok", { commandRunner: runner });
+    const discovered = db.getCliHubCli("grok");
+    if (!discovered) throw new Error("missing grok fixture");
+    expect(discovered).toMatchObject({ availabilityState: "available", version: "grok 0.1.42" });
+    db.upsertCliHubCli({
+      ...discovered,
+      currentProvider: { provider: "installer-command", packageId: "grok", confidence: "high", reason: "official installer" },
+      providerCandidates: []
     });
 
-    const checked = await checkCliHubUpdates(db, "qoder", { commandRunner: runner });
+    const checked = await checkCliHubUpdates(db, "grok", { commandRunner: runner });
 
-    expect(checked.clis.find((cli) => cli.cliId === "qoder")).toMatchObject({ updateStatus: "up-to-date", updateError: null });
-    expect(runner.executed).toContain("npm outdated -g --json @qoder-ai/qodercli");
-
+    expect(checked.clis.find((cli) => cli.cliId === "grok")).toMatchObject({ updateStatus: "up-to-date", updateError: null });
+    expect(runner.executed).toContain("grok update --check");
     db.close();
   });
 
@@ -601,252 +561,6 @@ describe("CliHub", () => {
     db.close();
   });
 
-  it("refreshes shell PATH before discovering CLIs installed by external installers", async () => {
-    directory = testDir("clihub-installer-refresh-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const cursorPath = "C:\\Users\\tester\\.cursor\\bin\\cursor-agent.exe";
-      const runner = new FakeCliRunner({
-        lookups: {
-          "cursor-agent": []
-        },
-        runs: {
-          "powershell -NoProfile -ExecutionPolicy Bypass -Command iex (irm 'https://cursor.com/install?win32=true')": {
-            exitCode: 0,
-            stdout: "installed",
-            stderr: ""
-          },
-          [`${cursorPath} --version`]: { exitCode: 0, stdout: "cursor-agent 1.0.0", stderr: "" }
-        }
-      });
-      const ensuredPaths: string[] = [];
-      const pathManager = {
-        async ensureUserPath(directoryPath: string) {
-          ensuredPaths.push(directoryPath);
-        },
-        async refreshProcessPath() {
-          runner.lookups["cursor-agent"] = [cursorPath];
-        }
-      };
-
-      const plan = await createCliHubInstallLaunchPlan(db, "cursor", "cursor:official-windows", directory, { commandRunner: runner, pathManager });
-      expect(plan.commandText).toBe("powershell -NoProfile -ExecutionPolicy Bypass -Command \"iex (irm 'https://cursor.com/install?win32=true')\"");
-      expect(runner.executed).not.toContain("powershell -NoProfile -ExecutionPolicy Bypass -Command iex (irm 'https://cursor.com/install?win32=true')");
-      const installedList = await completeCliHubTerminalInstall(db, directory, "cursor", "cursor:official-windows", { exitCode: 0 }, { commandRunner: runner, pathManager });
-      const installed = installedList.clis.find((cli) => cli.cliId === "cursor");
-
-      expect(installed).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [cursorPath],
-        version: "cursor-agent 1.0.0"
-      });
-      expect(ensuredPaths).toEqual([]);
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
-  itWindows("adds Cursor's known installer directory to PATH after official install", async () => {
-    directory = testDir("clihub-cursor-install-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const cursorPath = path.join(directory, "cursor-agent", "cursor-agent.cmd");
-      const installCommand = "powershell -NoProfile -ExecutionPolicy Bypass -Command iex (irm 'https://cursor.com/install?win32=true')";
-      const runner = new FakeCliRunner({
-        lookups: { "cursor-agent": [] },
-        runs: {
-          [installCommand]: { exitCode: 0, stdout: "installed", stderr: "" },
-          [`${cursorPath} --version`]: { exitCode: 0, stdout: "cursor-agent 1.0.0", stderr: "" }
-        },
-        afterRun(command, args) {
-          if ([command, ...args].join(" ") === installCommand) {
-            fs.mkdirSync(path.dirname(cursorPath), { recursive: true });
-            fs.writeFileSync(cursorPath, "binary", "utf8");
-          }
-        }
-      });
-      const ensuredPaths: string[] = [];
-      const pathManager = {
-        async ensureUserPath(directoryPath: string) {
-          ensuredPaths.push(directoryPath);
-        },
-        async refreshProcessPath() {}
-      };
-
-      const plan = await createCliHubInstallLaunchPlan(db, "cursor", "cursor:official-windows", directory, { commandRunner: runner, pathManager });
-      expect(plan.command.command).toBe("powershell");
-      fs.mkdirSync(path.dirname(cursorPath), { recursive: true });
-      fs.writeFileSync(cursorPath, "binary", "utf8");
-      const installedList = await completeCliHubTerminalInstall(db, directory, "cursor", "cursor:official-windows", { exitCode: 0 }, { commandRunner: runner, pathManager });
-      const installed = installedList.clis.find((cli) => cli.cliId === "cursor");
-
-      expect(ensuredPaths).toContain(path.dirname(cursorPath));
-      expect(installed).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [cursorPath],
-        version: "cursor-agent 1.0.0"
-      });
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
-  itWindows("discovers Cursor from its official installer directory when PATH is missing it", async () => {
-    directory = testDir("clihub-cursor-known-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const cursorPath = path.join(directory, "cursor-agent", "cursor-agent.cmd");
-      fs.mkdirSync(path.dirname(cursorPath), { recursive: true });
-      fs.writeFileSync(cursorPath, "binary", "utf8");
-      const runner = new FakeCliRunner({
-        lookups: { "cursor-agent": [] },
-        runs: {
-          [`${cursorPath} --version`]: { exitCode: 0, stdout: "cursor-agent 1.0.0", stderr: "" }
-        }
-      });
-
-      const refreshed = await refreshCliHubDiscovery(db, "cursor", { commandRunner: runner });
-
-      expect(refreshed.clis.find((cli) => cli.cliId === "cursor")).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [cursorPath],
-        version: "cursor-agent 1.0.0",
-        currentProvider: { provider: "installer-command", packageId: "cursor-agent", confidence: "high" }
-      });
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
-  itWindows("adds Antigravity's known installer bin directory to PATH after official install", async () => {
-    directory = testDir("clihub-antigravity-install-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const agyPath = path.join(directory, "agy", "bin", "agy.exe");
-      const installCommand = "powershell -NoProfile -ExecutionPolicy Bypass -Command iex (irm 'https://antigravity.google/cli/install.ps1')";
-      const runner = new FakeCliRunner({
-        lookups: { agy: [] },
-        runs: {
-          [installCommand]: { exitCode: 0, stdout: "installed", stderr: "" },
-          [`${agyPath} --version`]: { exitCode: 0, stdout: "1.0.6", stderr: "" }
-        },
-        afterRun(command, args) {
-          if ([command, ...args].join(" ") === installCommand) {
-            fs.mkdirSync(path.dirname(agyPath), { recursive: true });
-            fs.writeFileSync(agyPath, "binary", "utf8");
-          }
-        }
-      });
-      const ensuredPaths: string[] = [];
-      const pathManager = {
-        async ensureUserPath(directoryPath: string) {
-          ensuredPaths.push(directoryPath);
-        },
-        async refreshProcessPath() {}
-      };
-
-      const plan = await createCliHubInstallLaunchPlan(db, "antigravity", "antigravity:official-windows", directory, { commandRunner: runner, pathManager });
-      expect(plan.command.command).toBe("powershell");
-      fs.mkdirSync(path.dirname(agyPath), { recursive: true });
-      fs.writeFileSync(agyPath, "binary", "utf8");
-      const installedList = await completeCliHubTerminalInstall(db, directory, "antigravity", "antigravity:official-windows", { exitCode: 0 }, { commandRunner: runner, pathManager });
-      const installed = installedList.clis.find((cli) => cli.cliId === "antigravity");
-
-      expect(ensuredPaths).toContain(path.dirname(agyPath));
-      expect(installed).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [agyPath],
-        version: "1.0.6"
-      });
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
-  itWindows("discovers Antigravity from its official installer directory when PATH is missing it", async () => {
-    directory = testDir("clihub-antigravity-known-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const agyPath = path.join(directory, "agy", "bin", "agy.exe");
-      fs.mkdirSync(path.dirname(agyPath), { recursive: true });
-      fs.writeFileSync(agyPath, "binary", "utf8");
-      const runner = new FakeCliRunner({
-        lookups: { agy: [] },
-        runs: {
-          [`${agyPath} --version`]: { exitCode: 0, stdout: "1.0.6", stderr: "" }
-        }
-      });
-
-      const refreshed = await refreshCliHubDiscovery(db, "antigravity", { commandRunner: runner });
-
-      expect(refreshed.clis.find((cli) => cli.cliId === "antigravity")).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [agyPath],
-        version: "1.0.6",
-        currentProvider: { provider: "installer-command", packageId: "agy", confidence: "high" }
-      });
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
-  itWindows("discovers TRAE CLI from its official installer directory when PATH is missing it", async () => {
-    directory = testDir("clihub-trae-known-path");
-    const previousLocalAppData = process.env.LOCALAPPDATA;
-    process.env.LOCALAPPDATA = directory;
-    const db = new AppDatabase(directory);
-    try {
-      listCliHub(db);
-      const traePath = path.join(directory, "trae-cli", "bin", "traecli.exe");
-      fs.mkdirSync(path.dirname(traePath), { recursive: true });
-      fs.writeFileSync(traePath, "binary", "utf8");
-      const runner = new FakeCliRunner({
-        lookups: { traecli: [], "trae-cli": [], ta: [] },
-        runs: {
-          [`${traePath} --version`]: { exitCode: 0, stdout: "TRAE CLI 1.2.3", stderr: "" }
-        }
-      });
-
-      const refreshed = await refreshCliHubDiscovery(db, "trae", { commandRunner: runner });
-
-      expect(refreshed.clis.find((cli) => cli.cliId === "trae")).toMatchObject({
-        availabilityState: "available",
-        resolvedPaths: [traePath],
-        version: "TRAE CLI 1.2.3",
-        currentProvider: { provider: "installer-command", packageId: "traecli", confidence: "high" }
-      });
-    } finally {
-      if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA;
-      else process.env.LOCALAPPDATA = previousLocalAppData;
-      db.close();
-    }
-  });
-
   it("keeps failed update stderr in the operation message", async () => {
     directory = testDir("clihub-update-failure-detail");
     const db = new AppDatabase(directory);
@@ -986,38 +700,6 @@ describe("CliHub", () => {
 
     expect(checked.clis.find((cli) => cli.cliId === "claude")).toMatchObject({ updateStatus: "update-available", updateError: null });
     expect(runner.executed).toContain("winget list --id Anthropic.ClaudeCode --exact --upgrade-available");
-
-    db.close();
-  });
-
-  it("uses built-in npm channel package ids for detected local installs", async () => {
-    directory = testDir("clihub-npm-detected-channel");
-    const db = new AppDatabase(directory);
-    listCliHub(db);
-    const copilot = db.getCliHubCli("copilot");
-    if (!copilot) throw new Error("missing copilot fixture");
-    db.upsertCliHubCli({
-      ...copilot,
-      availabilityState: "available",
-      resolvedPaths: ["C:\\Users\\tester\\AppData\\Roaming\\npm\\copilot.cmd", "C:\\Users\\tester\\AppData\\Roaming\\npm\\copilot"],
-      version: "GitHub Copilot CLI 1.0.44",
-      versionState: "detected",
-      currentProvider: { provider: "npm", packageId: null, confidence: "high", reason: "路径位于 npm 全局目录" }
-    });
-    const runner = new FakeCliRunner({
-      runs: {
-        "npm outdated -g --json @github/copilot": {
-          exitCode: 1,
-          stdout: "{\"@github/copilot\":{\"current\":\"1.0.44\",\"wanted\":\"1.0.45\",\"latest\":\"1.0.45\"}}",
-          stderr: ""
-        }
-      }
-    });
-
-    const checked = await checkCliHubUpdates(db, "copilot", { commandRunner: runner });
-
-    expect(checked.clis.find((cli) => cli.cliId === "copilot")).toMatchObject({ updateStatus: "update-available", updateError: null });
-    expect(runner.executed).toContain("npm outdated -g --json @github/copilot");
 
     db.close();
   });

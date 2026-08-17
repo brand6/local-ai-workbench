@@ -10,7 +10,6 @@ import {
   claudeAdapter,
   codexAdapter,
   deepcodeAdapter,
-  kiloAdapter,
   opencodeAdapter,
   projectVisibleToolStatuses,
   reasonixAdapter
@@ -55,21 +54,17 @@ describe("tool adapters and terminal launcher", () => {
     expect(claudeAdapter.buildResumeCommand(config, { ...session, toolId: "claude" }).args).toEqual(["--resume", "s1"]);
   });
 
-  it("registers MVP-B tools behind the shared adapter interface", () => {
+  it("registers Grok and disables retired CLI adapters", () => {
     const config = defaultAppConfig();
     const fullLifecycleIds: ToolId[] = [
       "codex",
       "claude",
       "cline",
       "opencode",
-      "kilo",
       "qwen",
       "kimi",
-      "qoder",
+      "grok",
       "codebuddy",
-      "copilot",
-      "cursor",
-      "antigravity",
       "deepcode",
       "reasonix"
     ];
@@ -94,53 +89,18 @@ describe("tool adapters and terminal launcher", () => {
       expect(adapterFor(id).buildNewSessionCommand(config, "E:\\repo").cwd).toBe("E:\\repo");
     }
     expect(adapterFor("opencode").buildResumeCommand(config, { ...session, toolId: "opencode" }).args).toEqual(["--session", "s1"]);
-    expect(adapterFor("kilo").buildResumeCommand(config, { ...session, toolId: "kilo" }).args).toEqual(["run", "--interactive", "--session", "s1"]);
     expect(adapterFor("qwen").buildResumeCommand(config, { ...session, toolId: "qwen" }).args).toEqual(["--resume", "s1"]);
     expect(adapterFor("kimi").buildResumeCommand(config, { ...session, toolId: "kimi" }).args).toEqual(["--session", "s1"]);
-    expect(adapterFor("qoder").buildResumeCommand(config, { ...session, toolId: "qoder" }).args).toEqual(["-r", "s1"]);
+    expect(adapterFor("grok").buildResumeCommand(config, { ...session, toolId: "grok" }).args).toEqual(["--resume", "s1"]);
     expect(adapterFor("codebuddy").buildResumeCommand(config, { ...session, toolId: "codebuddy" }).args).toEqual(["--resume", "s1"]);
-    expect(adapterFor("copilot").buildResumeCommand(config, { ...session, toolId: "copilot" }).args).toEqual(["--resume", "s1"]);
     expect(adapterFor("cline").buildResumeCommand(config, { ...session, toolId: "cline" }).args).toEqual(["--id", "s1"]);
-    expect(adapterFor("cursor").buildResumeCommand(config, { ...session, toolId: "cursor" }).args).toEqual(["--resume", "s1"]);
-    expect(adapterFor("antigravity").buildResumeCommand(config, { ...session, toolId: "antigravity" }).args).toEqual(["--conversation", "s1"]);
     expect(adapterFor("deepcode").buildResumeCommand(config, { ...session, toolId: "deepcode" }).args).toEqual(["-p", "/resume s1"]);
     expect(adapterFor("reasonix").buildResumeCommand(config, { ...session, toolId: "reasonix" }).args).toEqual(["code", "--session", "s1"]);
     expect(adapterFor("reasonix").buildNewSessionCommand(config, "E:\\repo").args).toEqual(["code"]);
-    const traeNewSession = adapterFor("trae").buildNewSessionCommand(config, "E:\\repo");
-    expect(path.basename(traeNewSession.command).toLowerCase()).toMatch(/^traecli(\.exe)?$/);
-    expect(traeNewSession).toMatchObject({ args: [], cwd: "E:\\repo" });
-
-    expect(adapterFor("trae").buildResumeCommand(config, { ...session, toolId: "trae" }).args).toEqual(["--resume", "s1"]);
-    expect(adapterFor("trae").capabilities).toMatchObject({ launchNew: true, scanHistory: false, resume: true });
-    expect(adapterFor("trae").defaultSessionSources()).toEqual([]);
-  });
-
-  it("resolves TRAE CLI from the official Windows install directory when PATH is stale", () => {
-    if (process.platform !== "win32") return;
-    directory = testDir("launch-trae-official-install");
-    const binDir = path.join(directory, "trae-cli", "bin");
-    const executable = path.join(binDir, "trae-cli.exe");
-    fs.mkdirSync(binDir, { recursive: true });
-    fs.writeFileSync(executable, "", "utf8");
-    const originalLocalAppData = process.env.LOCALAPPDATA;
-    const originalPath = process.env.PATH;
-    const originalPathCase = process.env.Path;
-    process.env.LOCALAPPDATA = directory;
-    process.env.PATH = "";
-    process.env.Path = "";
-    clearCommandAvailabilityCache();
-
-    try {
-      const config = defaultAppConfig();
-      config.tools.trae.command = "trae-cli";
-      expect(adapterFor("trae").detect(config)).toMatchObject({ available: true, command: executable });
-      expect(adapterFor("trae").buildNewSessionCommand(config, "E:\\repo")).toEqual({ command: executable, args: [], cwd: "E:\\repo" });
-    } finally {
-      process.env.LOCALAPPDATA = originalLocalAppData;
-      process.env.PATH = originalPath;
-      if (originalPathCase === undefined) delete process.env.Path;
-      else process.env.Path = originalPathCase;
-      clearCommandAvailabilityCache();
+    for (const id of ["antigravity", "copilot", "cursor", "kilo", "qoder", "trae"] as const) {
+      expect(adapterFor(id).capabilities).toEqual({ launchNew: false, scanHistory: false, resume: false });
+      expect(adapterFor(id).visibleInProjectUi).toBe(false);
+      expect(adapterFor(id).detect(config)).toMatchObject({ available: false, supported: false, reason: "已停止 CLI 支持" });
     }
   });
 
@@ -151,15 +111,10 @@ describe("tool adapters and terminal launcher", () => {
       "claude",
       "cline",
       "opencode",
-      "kilo",
       "qwen",
       "kimi",
-      "qoder",
+      "grok",
       "codebuddy",
-      "copilot",
-      "cursor",
-      "antigravity",
-      "trae",
       "deepcode",
       "reasonix"
     ]);
@@ -169,14 +124,10 @@ describe("tool adapters and terminal launcher", () => {
       "claude",
       "cline",
       "opencode",
-      "kilo",
       "qwen",
       "kimi",
-      "qoder",
+      "grok",
       "codebuddy",
-      "copilot",
-      "cursor",
-      "antigravity",
       "deepcode",
       "reasonix"
     ]);
@@ -188,15 +139,6 @@ describe("tool adapters and terminal launcher", () => {
       path.join(opencodeHome, "opencode.db"),
       path.join(opencodeHome, "project")
     ]);
-  });
-
-  it("points Kilo Code CLI history scanning at the SQLite database by default", () => {
-    const kiloHome = path.join("E:\\", "tools", "kilo");
-    const explicitDb = path.join(kiloHome, "custom.db");
-
-    expect(kiloAdapter.defaultSessionSources({ KILO_DATA_DIR: kiloHome })).toEqual([path.join(kiloHome, "kilo.db")]);
-    expect(kiloAdapter.defaultSessionSources({ KILO_DATA_DIR: kiloHome, KILO_DB: "sessions.db" })).toEqual([path.join(kiloHome, "sessions.db")]);
-    expect(kiloAdapter.defaultSessionSources({ KILO_DB: explicitDb })).toEqual([explicitDb]);
   });
 
   it("points DeepCode and Reasonix history scanning at their local session roots", () => {

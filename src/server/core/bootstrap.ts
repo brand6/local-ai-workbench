@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isProjectResourceDirectoryPreference, isTerminalMode, toolIds, type AppConfig, type BootstrapState, type ToolId } from "../../shared/types.js";
+import { isProjectResourceDirectoryPreference, isTerminalMode, toolIds, type AppConfig, type BootstrapState } from "../../shared/types.js";
 
 export interface BootstrapFile {
   version: 1;
@@ -42,7 +42,7 @@ export function writeBootstrap(dataDir: string, bootstrapPath = getBootstrapPath
 }
 
 export function defaultAppConfig(): AppConfig {
-  const tools: Record<ToolId, { command: string; sessionSources?: string[] }> = {
+  const tools: AppConfig["tools"] = {
     codex: { command: "codex" },
     claude: { command: "claude" },
     cline: { command: "cline" },
@@ -50,6 +50,7 @@ export function defaultAppConfig(): AppConfig {
     kilo: { command: "kilo" },
     qwen: { command: "qwen" },
     kimi: { command: "kimi" },
+    grok: { command: "grok" },
     qoder: { command: "qodercli" },
     codebuddy: { command: "codebuddy" },
     copilot: { command: "copilot" },

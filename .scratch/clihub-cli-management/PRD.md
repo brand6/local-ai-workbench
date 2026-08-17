@@ -24,7 +24,7 @@ CliHub 不改写 `AppConfig.tools.command`。现有项目工具逻辑保持不�
 
 CliHub 内置第一版清单：
 
-- 项目工具 CLI：`codex`、`claude`、`opencode`、`qwen`、`qoder`、`copilot`
+- 项目工具 CLI：`codex`、`claude`、`cline`、`opencode`、`qwen`、`kimi`、`grok`、`codebuddy`。`antigravity`、`copilot`、`cursor`、`kilo`、`qoder`、`trae` 已停止 CLI 支持；历史配置和会话数据保留兼容，但不再发现、扫描、启动或显示为可选项目 CLI。
 - 功能 CLI：`lark-cli`、`gh`、`playwright`
 - 依赖 CLI：`node`、`npm`、`git`
 

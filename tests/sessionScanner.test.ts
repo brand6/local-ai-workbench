@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { defaultAppConfig } from "../src/server/core/bootstrap.js";
 import { refreshAllSessions, refreshProjectSessions, refreshSessionFiles } from "../src/server/scanning/sessionScanner.js";
 import { AppDatabase } from "../src/server/storage/database.js";
 import type { AppConfig, SessionEntry, ToolId } from "../src/shared/types.js";
@@ -14,6 +15,47 @@ afterEach(() => {
   if (directory) cleanup(directory);
   directory = null;
 });
+
+  it("indexes Grok Build summary files and ignores other session state files", () => {
+    directory = testDir("scanner-grok-build");
+    const projectRoot = path.join(directory, "grok-project");
+    const grokSessions = path.join(directory, ".grok", "sessions");
+    const sessionDirectory = path.join(grokSessions, "encoded-cwd", "019f-grok-session");
+    const summaryFile = path.join(sessionDirectory, "summary.json");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.mkdirSync(sessionDirectory, { recursive: true });
+    fs.writeFileSync(
+      summaryFile,
+      JSON.stringify({
+        info: { id: "019f-grok-session", cwd: projectRoot },
+        generated_title: "Grok 会话索引",
+        session_summary: "实现 Grok CLI 支持",
+        updated_at: "2026-08-17T01:00:00Z"
+      })
+    );
+    fs.writeFileSync(path.join(sessionDirectory, "updates.jsonl"), JSON.stringify({ type: "user", text: "不要重复索引" }));
+
+    const config = defaultAppConfig();
+    config.tools.grok = { command: "grok", sessionSources: [grokSessions] };
+    const db = new AppDatabase(directory);
+    const result = refreshAllSessions(db, config, { toolIds: ["grok"] });
+    const sessions = db.listSessions();
+    db.close();
+
+    expect(result).toMatchObject({ indexedCount: 1, skippedCount: 0, warningCount: 0 });
+    expect(sessions).toEqual([
+      expect.objectContaining({
+        id: "grok:019f-grok-session",
+        toolId: "grok",
+        title: "Grok 会话索引",
+        summary: "实现 Grok CLI 支持",
+        originalCwd: projectRoot,
+        sourceFile: summaryFile,
+        sourceFormat: "grok-build-summary",
+        resumeStatus: "ready"
+      })
+    ]);
+  });
 
 describe("session scanner", () => {
   it("ignores Claude subagent metadata files because they are not resumable sessions", () => {
@@ -142,36 +184,6 @@ describe("session scanner", () => {
     const warnings = db.listParserWarnings();
     db.close();
 
-    expect(result.skippedCount).toBe(1);
-    expect(result.warningCount).toBe(0);
-    expect(sessions).toHaveLength(0);
-    expect(warnings).toHaveLength(0);
-  });
-
-  it("ignores Copilot metadata files because they are not resumable sessions", () => {
-    directory = testDir("scanner-copilot-metadata");
-    const copilotState = path.join(directory, ".copilot", "session-state");
-    const sessionDirectory = path.join(copilotState, "2d674f5e-de7a-4c8a-977d-230bf890b39b");
-    const metadataFile = path.join(sessionDirectory, "vscode.metadata.json");
-    fs.mkdirSync(sessionDirectory, { recursive: true });
-    fs.writeFileSync(metadataFile, JSON.stringify({ workspace: "metadata only" }));
-
-    const db = new AppDatabase(directory);
-    db.addParserWarning({
-      scanRunId: "previous-scan",
-      toolId: "copilot",
-      sourceFile: metadataFile,
-      errorType: "missing-cwd",
-      message: "Session cwd was missing; resume is disabled",
-      line: null
-    });
-
-    const result = refreshAllSessions(db, configWithCopilotSource(copilotState, directory));
-    const sessions = db.listSessions();
-    const warnings = db.listParserWarnings();
-    db.close();
-
-    expect(result.indexedCount).toBe(0);
     expect(result.skippedCount).toBe(1);
     expect(result.warningCount).toBe(0);
     expect(sessions).toHaveLength(0);
@@ -326,39 +338,6 @@ describe("session scanner", () => {
     });
   });
 
-  it("indexes Kilo Code CLI sessions from the native SQLite database source", () => {
-    directory = testDir("scanner-kilo-sqlite");
-    const projectRoot = path.join(directory, "kilo-project");
-    const kiloDb = path.join(directory, ".local", "share", "kilo", "kilo.db");
-    fs.mkdirSync(projectRoot, { recursive: true });
-    createOpencodeDb(kiloDb, [
-      {
-        id: "ses_kilo_1",
-        directory: projectRoot,
-        title: "Kilo 会话恢复",
-        timeUpdated: 1780000003000
-      }
-    ]);
-
-    const db = new AppDatabase(directory);
-    const result = refreshAllSessions(db, configWithKiloSource(kiloDb, directory));
-    const sessions = db.listSessions();
-    db.close();
-
-    expect(result.indexedCount).toBe(1);
-    expect(result.warningCount).toBe(0);
-    expect(sessions[0]).toMatchObject({
-      id: "kilo:ses_kilo_1",
-      toolId: "kilo",
-      nativeSessionId: "ses_kilo_1",
-      sourceFile: kiloDb,
-      sourceFormat: "kilo-sqlite",
-      originalCwd: projectRoot,
-      resumeStatus: "ready"
-    });
-    expect(fs.existsSync(kiloDb)).toBe(true);
-  });
-
   it("indexes Kimi Code sessions from the native session index", () => {
     directory = testDir("scanner-kimi-index");
     const projectRoot = path.join(directory, "kimi-project");
@@ -434,82 +413,6 @@ describe("session scanner", () => {
       originalCwd: projectRoot,
       resumeStatus: "ready"
     });
-  });
-
-  it("indexes Cursor and Antigravity sessions from native JSON session sources", () => {
-    directory = testDir("scanner-cursor-antigravity");
-    const projectRoot = path.join(directory, "cursor-antigravity-project");
-    const cursorSource = path.join(directory, ".cursor", "projects", "project-1", "agent-transcripts", "cursor-1.json");
-    const antigravitySource = path.join(directory, ".gemini", "antigravity", "brain", "antigravity-1.jsonl");
-    fs.mkdirSync(projectRoot, { recursive: true });
-    fs.mkdirSync(path.dirname(cursorSource), { recursive: true });
-    fs.mkdirSync(path.dirname(antigravitySource), { recursive: true });
-    fs.writeFileSync(
-      cursorSource,
-      JSON.stringify({
-        chatId: "cursor-1",
-        workspaceRoot: projectRoot,
-        title: "Cursor 项目会话",
-        updatedAt: "2026-06-05T10:00:00Z"
-      })
-    );
-    fs.writeFileSync(
-      antigravitySource,
-      JSON.stringify({
-        conversationId: "antigravity-1",
-        projectRoot,
-        title: "Antigravity 项目会话",
-        updatedAt: "2026-06-05T11:00:00Z"
-      })
-    );
-
-    const db = new AppDatabase(directory);
-    const result = refreshAllSessions(db, configWithCursorAntigravitySources(path.dirname(cursorSource), path.dirname(antigravitySource), directory));
-    const sessions = db.listSessions().sort((left, right) => left.id.localeCompare(right.id));
-    db.close();
-
-    expect(result.indexedCount).toBe(2);
-    expect(result.warningCount).toBe(0);
-    expect(sessions.map((session) => session.id)).toEqual(["antigravity:antigravity-1", "cursor:cursor-1"]);
-    expect(sessions).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ toolId: "cursor", sourceFormat: "cursor-json", originalCwd: projectRoot, resumeStatus: "ready" }),
-        expect.objectContaining({ toolId: "antigravity", sourceFormat: "antigravity-json", originalCwd: projectRoot, resumeStatus: "ready" })
-      ])
-    );
-  });
-
-  it("indexes Cursor sessions from local store.db metadata", () => {
-    directory = testDir("scanner-cursor-sqlite");
-    const projectRoot = path.join(directory, "cursor-sqlite-project");
-    const cursorDb = path.join(directory, ".cursor", "chats", "project-hash", "cursor-sqlite-1", "store.db");
-    fs.mkdirSync(projectRoot, { recursive: true });
-    fs.mkdirSync(path.dirname(cursorDb), { recursive: true });
-    const sqlite = new DatabaseSync(cursorDb);
-    try {
-      sqlite.exec("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT);");
-      sqlite.prepare("INSERT INTO metadata (key, value) VALUES (?, ?)").run("workspaceRoot", projectRoot);
-      sqlite.prepare("INSERT INTO metadata (key, value) VALUES (?, ?)").run("title", "Cursor SQLite 会话");
-      sqlite.prepare("INSERT INTO metadata (key, value) VALUES (?, ?)").run("updatedAt", "2026-06-05T12:00:00Z");
-    } finally {
-      sqlite.close();
-    }
-
-    const db = new AppDatabase(directory);
-    const result = refreshAllSessions(db, configWithCursorAntigravitySources(path.join(directory, ".cursor", "chats"), path.join(directory, "missing-antigravity"), directory));
-    const sessions = db.listSessions();
-    db.close();
-
-    expect(result.indexedCount).toBe(1);
-    expect(result.warningCount).toBe(0);
-    expect(sessions[0]).toMatchObject({
-      id: "cursor:cursor-sqlite-1",
-      toolId: "cursor",
-      sourceFormat: "cursor-sqlite",
-      originalCwd: projectRoot,
-      resumeStatus: "ready"
-    });
-    expect(fs.existsSync(cursorDb)).toBe(true);
   });
 
   it("indexes Cline sessions from a SQLite session store without deleting the source database", () => {
@@ -697,32 +600,6 @@ function configWithCodexSource(codexSessions: string, directory: string): AppCon
   };
 }
 
-function configWithCopilotSource(copilotState: string, directory: string): AppConfig {
-  return {
-    version: 1,
-    tools: {
-      codex: { command: "codex", sessionSources: [path.join(directory, "missing-codex-sessions")] },
-      claude: { command: "claude", sessionSources: [path.join(directory, "missing-claude-sessions")] },
-      cline: { command: "cline", sessionSources: [path.join(directory, "missing-cline-sessions")] },
-      opencode: { command: "opencode", sessionSources: [path.join(directory, "missing-opencode-sessions")] },
-      kilo: { command: "kilo", sessionSources: [path.join(directory, "missing-kilo-sessions")] },
-      qwen: { command: "qwen", sessionSources: [path.join(directory, "missing-qwen-sessions")] },
-      deepcode: { command: "deepcode", sessionSources: [path.join(directory, "missing-deepcode-sessions")] },
-      kimi: { command: "kimi", sessionSources: [path.join(directory, "missing-kimi-sessions")] },
-      qoder: { command: "qodercli", sessionSources: [path.join(directory, "missing-qoder-sessions")] },
-      codebuddy: { command: "codebuddy", sessionSources: [path.join(directory, "missing-codebuddy-sessions")] },
-      copilot: { command: "copilot", sessionSources: [copilotState] },
-      cursor: { command: "cursor-agent", sessionSources: [path.join(directory, "missing-cursor-sessions")] },
-      antigravity: { command: "agy", sessionSources: [path.join(directory, "missing-antigravity-sessions")] },
-      trae: { command: "traecli", sessionSources: [path.join(directory, "missing-trae-sessions")] },
-      reasonix: { command: "reasonix", sessionSources: [path.join(directory, "missing-reasonix-sessions")] }
-    },
-    terminal: { mode: "new-window" },
-    skillhub: { rootDir: path.join(directory, "skillhub") },
-    projectResources: { directoryPreference: "private" }
-  };
-}
-
 function configWithOpencodeSource(opencodeDb: string, directory: string): AppConfig {
   return {
     version: 1,
@@ -732,32 +609,6 @@ function configWithOpencodeSource(opencodeDb: string, directory: string): AppCon
       cline: { command: "cline", sessionSources: [path.join(directory, "missing-cline-sessions")] },
       opencode: { command: "opencode", sessionSources: [opencodeDb] },
       kilo: { command: "kilo", sessionSources: [path.join(directory, "missing-kilo-sessions")] },
-      qwen: { command: "qwen", sessionSources: [path.join(directory, "missing-qwen-sessions")] },
-      deepcode: { command: "deepcode", sessionSources: [path.join(directory, "missing-deepcode-sessions")] },
-      kimi: { command: "kimi", sessionSources: [path.join(directory, "missing-kimi-sessions")] },
-      qoder: { command: "qodercli", sessionSources: [path.join(directory, "missing-qoder-sessions")] },
-      codebuddy: { command: "codebuddy", sessionSources: [path.join(directory, "missing-codebuddy-sessions")] },
-      copilot: { command: "copilot", sessionSources: [path.join(directory, "missing-copilot-sessions")] },
-      cursor: { command: "cursor-agent", sessionSources: [path.join(directory, "missing-cursor-sessions")] },
-      antigravity: { command: "agy", sessionSources: [path.join(directory, "missing-antigravity-sessions")] },
-      trae: { command: "traecli", sessionSources: [path.join(directory, "missing-trae-sessions")] },
-      reasonix: { command: "reasonix", sessionSources: [path.join(directory, "missing-reasonix-sessions")] }
-    },
-    terminal: { mode: "new-window" },
-    skillhub: { rootDir: path.join(directory, "skillhub") },
-    projectResources: { directoryPreference: "private" }
-  };
-}
-
-function configWithKiloSource(kiloDb: string, directory: string): AppConfig {
-  return {
-    version: 1,
-    tools: {
-      codex: { command: "codex", sessionSources: [path.join(directory, "missing-codex-sessions")] },
-      claude: { command: "claude", sessionSources: [path.join(directory, "missing-claude-sessions")] },
-      cline: { command: "cline", sessionSources: [path.join(directory, "missing-cline-sessions")] },
-      opencode: { command: "opencode", sessionSources: [path.join(directory, "missing-opencode-sessions")] },
-      kilo: { command: "kilo", sessionSources: [kiloDb] },
       qwen: { command: "qwen", sessionSources: [path.join(directory, "missing-qwen-sessions")] },
       deepcode: { command: "deepcode", sessionSources: [path.join(directory, "missing-deepcode-sessions")] },
       kimi: { command: "kimi", sessionSources: [path.join(directory, "missing-kimi-sessions")] },
@@ -844,32 +695,6 @@ function configWithClineSource(clineSource: string, directory: string): AppConfi
       copilot: { command: "copilot", sessionSources: [path.join(directory, "missing-copilot-sessions")] },
       cursor: { command: "cursor-agent", sessionSources: [path.join(directory, "missing-cursor-sessions")] },
       antigravity: { command: "agy", sessionSources: [path.join(directory, "missing-antigravity-sessions")] },
-      trae: { command: "traecli", sessionSources: [path.join(directory, "missing-trae-sessions")] },
-      reasonix: { command: "reasonix", sessionSources: [path.join(directory, "missing-reasonix-sessions")] }
-    },
-    terminal: { mode: "new-window" },
-    skillhub: { rootDir: path.join(directory, "skillhub") },
-    projectResources: { directoryPreference: "private" }
-  };
-}
-
-function configWithCursorAntigravitySources(cursorSource: string, antigravitySource: string, directory: string): AppConfig {
-  return {
-    version: 1,
-    tools: {
-      codex: { command: "codex", sessionSources: [path.join(directory, "missing-codex-sessions")] },
-      claude: { command: "claude", sessionSources: [path.join(directory, "missing-claude-sessions")] },
-      cline: { command: "cline", sessionSources: [path.join(directory, "missing-cline-sessions")] },
-      opencode: { command: "opencode", sessionSources: [path.join(directory, "missing-opencode-sessions")] },
-      kilo: { command: "kilo", sessionSources: [path.join(directory, "missing-kilo-sessions")] },
-      qwen: { command: "qwen", sessionSources: [path.join(directory, "missing-qwen-sessions")] },
-      deepcode: { command: "deepcode", sessionSources: [path.join(directory, "missing-deepcode-sessions")] },
-      kimi: { command: "kimi", sessionSources: [path.join(directory, "missing-kimi-sessions")] },
-      qoder: { command: "qodercli", sessionSources: [path.join(directory, "missing-qoder-sessions")] },
-      codebuddy: { command: "codebuddy", sessionSources: [path.join(directory, "missing-codebuddy-sessions")] },
-      copilot: { command: "copilot", sessionSources: [path.join(directory, "missing-copilot-sessions")] },
-      cursor: { command: "cursor-agent", sessionSources: [cursorSource] },
-      antigravity: { command: "agy", sessionSources: [antigravitySource] },
       trae: { command: "traecli", sessionSources: [path.join(directory, "missing-trae-sessions")] },
       reasonix: { command: "reasonix", sessionSources: [path.join(directory, "missing-reasonix-sessions")] }
     },

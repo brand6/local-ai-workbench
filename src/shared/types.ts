@@ -6,6 +6,7 @@ export const toolIds = [
   "kilo",
   "qwen",
   "kimi",
+  "grok",
   "qoder",
   "codebuddy",
   "copilot",
@@ -62,7 +63,9 @@ export interface BootstrapState {
 
 export interface AppConfig {
   version: 1;
-  tools: Record<ToolId, { command: string; sessionSources?: string[] }>;
+  // Grok is optional only at legacy/un-normalized config boundaries; normalizeConfig always materializes it.
+  tools: Record<Exclude<ToolId, "grok">, { command: string; sessionSources?: string[] }> &
+    Partial<Record<"grok", { command: string; sessionSources?: string[] }>>;
   terminal: { mode: TerminalMode };
   skillhub: { rootDir: string };
   projectResources: { directoryPreference: ProjectResourceDirectoryPreference };
