@@ -2,7 +2,7 @@ import type { AppConfig, BootstrapState, DirectoryPickResponse } from "../shared
 import { ensureConfigFiles, normalizeConfig, resolveBootstrapState, writeAppConfig, writeBootstrap } from "./core/bootstrap.js";
 import { pickDirectory } from "./core/localFilesystem.js";
 import { AppEventHub } from "./events/appEvents.js";
-import { ProjectServiceRuntime } from "./projectServices/projectServices.js";
+import { ProjectServiceRuntime, type ProjectServiceRuntimeOptions } from "./projectServices/projectServices.js";
 import { SessionIndexService } from "./scanning/sessionIndexService.js";
 import { AppDatabase } from "./storage/database.js";
 import type { CliHubRuntimeOptions } from "./clihub/clihub.js";
@@ -10,13 +10,14 @@ import type { CliHubRuntimeOptions } from "./clihub/clihub.js";
 export interface AppContextOptions {
   pickDirectory?: () => DirectoryPickResponse | Promise<DirectoryPickResponse>;
   cliHub?: CliHubRuntimeOptions;
+  projectServices?: ProjectServiceRuntimeOptions;
 }
 
 export class AppContext {
   private readonly events = new AppEventHub();
   private readonly pickDirectoryHandler: () => DirectoryPickResponse | Promise<DirectoryPickResponse>;
   private readonly cliHubRuntime: CliHubRuntimeOptions;
-  private readonly projectServiceRuntime = new ProjectServiceRuntime();
+  private readonly projectServiceRuntime: ProjectServiceRuntime;
   private state: BootstrapState;
   private databaseInstance: AppDatabase | null = null;
   private configInstance: AppConfig | null = null;
@@ -26,6 +27,7 @@ export class AppContext {
   constructor(dataDirArg: string | null, options: AppContextOptions = {}) {
     this.pickDirectoryHandler = options.pickDirectory ?? pickDirectory;
     this.cliHubRuntime = options.cliHub ?? {};
+    this.projectServiceRuntime = new ProjectServiceRuntime(options.projectServices);
     this.state = resolveBootstrapState(dataDirArg);
     if (this.state.dataDir) {
       this.initializeDataDir(this.state.dataDir, false);

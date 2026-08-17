@@ -418,6 +418,62 @@ describe("Project Services API", () => {
         .map((service: { status: string }) => service.status)
     ).toEqual(["stopped", "stopped"]);
   });
+  it("hands off restarting the current host until after the API response finishes", async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-self-restart-api-"));
+    const projectRoot = path.join(directory, "repo");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.writeFileSync(
+      path.join(projectRoot, "package.json"),
+      JSON.stringify({ name: "self-host-service", scripts: { dev: "node src/server/index.js" } })
+    );
+
+    context = new AppContext(directory);
+    let app = await createHttpApp(context, { dev: false, serveClient: false });
+    await request(app)
+      .post("/api/projects")
+      .send({ rootPath: projectRoot, includeSubdirectories: false })
+      .expect(201);
+    const listed = await request(app).get("/api/project-services").expect(200);
+    const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "self-host-service");
+    context.close();
+    context = null;
+
+    fs.writeFileSync(
+      path.join(directory, "project-services-runtime.json"),
+      JSON.stringify({
+        services: [{
+          serviceId: service.serviceId,
+          pid: process.pid,
+          startedAt: new Date().toISOString(),
+          commandText: service.commandText,
+          cwd: service.cwd
+        }]
+      })
+    );
+    const launchSelfRestartHandoff = vi.fn();
+    const shutdownCurrentProcess = vi.fn();
+    context = new AppContext(directory, {
+      projectServices: { currentPid: process.pid, launchSelfRestartHandoff, shutdownCurrentProcess }
+    });
+    app = await createHttpApp(context, { dev: false, serveClient: false });
+
+    const restarted = await request(app)
+      .post(`/api/project-services/${encodeURIComponent(service.serviceId)}/restart`)
+      .send({})
+      .expect(200);
+
+    expect(restarted.body).toMatchObject({
+      service: { serviceId: service.serviceId, status: "running" },
+      previousPid: process.pid
+    });
+    expect(launchSelfRestartHandoff).toHaveBeenCalledWith(expect.objectContaining({
+      waitForPid: process.pid,
+      serviceId: service.serviceId,
+      launch: expect.objectContaining({ cwd: projectRoot })
+    }));
+    expect(shutdownCurrentProcess).toHaveBeenCalledOnce();
+  });
+
   it.runIf(process.platform === "win32")("adopts and restarts an externally running Node package service", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-external-api-"));
     const projectRoot = path.join(directory, "repo");

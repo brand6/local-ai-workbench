@@ -953,7 +953,12 @@ export function installApi(app: Express, context: AppContext): void {
       return;
     }
     try {
-      response.json(await context.projectServices().restart(context.database(), serviceId, { dryRun: Boolean(request.body?.dryRun) }));
+      const runtime = context.projectServices();
+      const result = await runtime.restart(context.database(), serviceId, { dryRun: Boolean(request.body?.dryRun) });
+      response.once("finish", () => {
+        runtime.completePendingSelfRestart();
+      });
+      response.json(result);
     } catch (error) {
       if (error instanceof ProjectServiceError) {
         response.status(error.statusCode).json({ error: error.code, reason: error.message });

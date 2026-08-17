@@ -60,6 +60,26 @@ interface ProjectServiceExitStatus {
   stoppedAt: string | null;
 }
 
+interface SelfRestartLaunchSpec {
+  command: string;
+  args: string[];
+  cwd: string;
+  shell: boolean;
+  windowsHide: boolean;
+}
+
+export interface SelfRestartHandoffRequest {
+  waitForPid: number;
+  serviceId: string;
+  launch: SelfRestartLaunchSpec;
+}
+
+export interface ProjectServiceRuntimeOptions {
+  currentPid?: number;
+  launchSelfRestartHandoff?: (request: SelfRestartHandoffRequest) => void;
+  shutdownCurrentProcess?: () => void;
+}
+
 export class ProjectServiceError extends Error {
   constructor(
     message: string,
@@ -73,6 +93,16 @@ export class ProjectServiceError extends Error {
 export class ProjectServiceRuntime {
   private readonly processes = new Map<string, RunningProjectService>();
   private readonly knownServices = new Map<string, ProjectService>();
+  private readonly currentPid: number;
+  private readonly launchSelfRestartHandoff: (request: SelfRestartHandoffRequest) => void;
+  private readonly shutdownCurrentProcess: () => void;
+  private selfRestartPending = false;
+
+  constructor(options: ProjectServiceRuntimeOptions = {}) {
+    this.currentPid = options.currentPid ?? process.pid;
+    this.launchSelfRestartHandoff = options.launchSelfRestartHandoff ?? launchSelfRestartHandoff;
+    this.shutdownCurrentProcess = options.shutdownCurrentProcess ?? shutdownCurrentProcess;
+  }
 
   list(database: AppDatabase): ProjectServiceList {
     const services = discoverProjectServices(database);
@@ -171,6 +201,18 @@ export class ProjectServiceRuntime {
     }
 
     const previousPid = existing && this.isRunning(existing) ? existing.pid : null;
+    if (previousPid === this.currentPid) {
+      const restartedAt = nowIso();
+      if (!options.dryRun) {
+        this.launchSelfRestartHandoff({
+          waitForPid: previousPid,
+          serviceId,
+          launch: selfRestartLaunchSpec(database, service, serviceId)
+        });
+        this.selfRestartPending = true;
+      }
+      return { service: this.withRuntimeStatus(service), previousPid, restartedAt };
+    }
     if (existing && this.isRunning(existing)) {
       existing.stoppedByUser = true;
       existing.stoppedAt = nowIso();
@@ -185,6 +227,13 @@ export class ProjectServiceRuntime {
       previousPid,
       restartedAt: started.startedAt
     };
+  }
+
+  completePendingSelfRestart(): boolean {
+    if (!this.selfRestartPending) return false;
+    this.selfRestartPending = false;
+    this.shutdownCurrentProcess();
+    return true;
   }
 
   stopAll(database?: AppDatabase): void {
@@ -726,6 +775,73 @@ function formatCommandLine(parts: string[]): string {
 const pidPollIntervalMs = 100;
 const pidPollTimeoutMs = 3000;
 
+const selfRestartHandoffScript = `
+const { spawn } = require("node:child_process");
+const request = JSON.parse(Buffer.from(process.argv[1], "base64url").toString("utf8"));
+const deadline = Date.now() + 30000;
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return Boolean(error && error.code === "EPERM");
+  }
+}
+function launch() {
+  const spec = request.launch;
+  const child = spawn(spec.command, spec.args, {
+    cwd: spec.cwd,
+    shell: spec.shell,
+    detached: true,
+    stdio: "ignore",
+    windowsHide: spec.windowsHide
+  });
+  child.unref();
+}
+function poll() {
+  if (!isAlive(request.waitForPid)) {
+    launch();
+    return;
+  }
+  if (Date.now() >= deadline) process.exit(1);
+  setTimeout(poll, 50);
+}
+poll();
+`;
+
+function launchSelfRestartHandoff(request: SelfRestartHandoffRequest): void {
+  const payload = Buffer.from(JSON.stringify(request), "utf8").toString("base64url");
+  const helper = spawn(process.execPath, ["-e", selfRestartHandoffScript, payload], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+  });
+  helper.unref();
+}
+
+function shutdownCurrentProcess(): void {
+  if (process.listenerCount("SIGTERM") > 0) {
+    process.emit("SIGTERM", "SIGTERM");
+    return;
+  }
+  process.exit(0);
+}
+
+function selfRestartLaunchSpec(database: AppDatabase, service: ProjectService, serviceId: string): SelfRestartLaunchSpec {
+  if (service.backgroundStart && process.platform === "win32") {
+    return { command: "cmd.exe", args: ["/d", "/s", "/c", service.commandText], cwd: service.cwd, shell: false, windowsHide: true };
+  }
+  if (!service.backgroundStart && process.platform === "win32" && commandAvailable("wt.exe")) {
+    const pidFilePath = servicePidPath(database, serviceId);
+    const exitStatusPath = serviceExitStatusPath(database, serviceId);
+    removeFileIfExists(pidFilePath);
+    removeFileIfExists(exitStatusPath);
+    return { command: "wt.exe", args: windowsTerminalLaunchArgs(service, pidFilePath, exitStatusPath), cwd: service.cwd, shell: false, windowsHide: false };
+  }
+  return { command: service.commandText, args: [], cwd: service.cwd, shell: true, windowsHide: true };
+}
+
 function launchProjectServiceProcess(database: AppDatabase, service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
   if (service.backgroundStart && process.platform === "win32") {
     return launchProjectServiceInBackground(service, serviceId, startedAt);
@@ -796,21 +912,7 @@ function launchProjectServiceInWindowsTerminal(database: AppDatabase, service: P
 
   const launcher = spawn(
     "wt.exe",
-    [
-      "-w",
-      projectServiceWindowTarget(),
-      "new-tab",
-      "--title",
-      projectServiceTabTitle(service),
-      "-d",
-      service.cwd,
-      "powershell.exe",
-      "-NoExit",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-EncodedCommand",
-      encodePowerShellCommand(projectServiceTerminalScript(service, pidFilePath, exitStatusPath))
-    ],
+    windowsTerminalLaunchArgs(service, pidFilePath, exitStatusPath),
     {
       cwd: service.cwd,
       detached: true,
@@ -834,6 +936,24 @@ function launchProjectServiceInWindowsTerminal(database: AppDatabase, service: P
     pidFilePath,
     pidConfirmationDeadline: Date.now() + pidPollTimeoutMs
   };
+}
+
+function windowsTerminalLaunchArgs(service: ProjectService, pidFilePath: string, exitStatusPath: string): string[] {
+  return [
+    "-w",
+    projectServiceWindowTarget(),
+    "new-tab",
+    "--title",
+    projectServiceTabTitle(service),
+    "-d",
+    service.cwd,
+    "powershell.exe",
+    "-NoExit",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-EncodedCommand",
+    encodePowerShellCommand(projectServiceTerminalScript(service, pidFilePath, exitStatusPath))
+  ];
 }
 
 function projectServiceTerminalScript(service: ProjectService, pidFilePath: string, exitStatusPath: string): string {
