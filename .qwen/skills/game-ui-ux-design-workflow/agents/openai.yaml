@@ -1,4 +1,0 @@
-interface:
-  display_name: "游戏 UI/UX 设计工作流"
-  short_description: "从玩家任务、信息架构、交互原型到可用性验证和设计交付的专业游戏界面设计流程"
-  default_prompt: "使用 $game-ui-ux-design-workflow 为这个游戏界面问题建立可验证的 UI/UX 方案。"

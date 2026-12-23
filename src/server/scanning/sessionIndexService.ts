@@ -5,7 +5,13 @@ import { normalizeFsPath } from "../core/pathUtils.js";
 import type { AppEventHub } from "../events/appEvents.js";
 import type { AppDatabase } from "../storage/database.js";
 import { sessionSourcesForAdapter, toolAdapters } from "../tools/adapters.js";
-import { listSessionSourceTargets, refreshSessionFiles, type SessionSourceTarget } from "./sessionScanner.js";
+import { yieldToEventLoop } from "./asyncYield.js";
+import {
+  listSessionSourceTargets,
+  listSessionSourceTargetsAsync,
+  refreshSessionFilesAsync,
+  type SessionSourceTarget
+} from "./sessionScanner.js";
 
 interface FileFingerprint {
   mtimeMs: number;
@@ -36,7 +42,9 @@ export interface SessionIndexServiceOptions {
   pollIntervalMs?: number;
 }
 
-const DEFAULT_POLL_INTERVAL_MS = 5_000;
+const DEFAULT_POLL_INTERVAL_MS = 10_000;
+const fingerprintYieldIntervalTargets = 200;
+const removedSourceYieldInterval = 50;
 const TRACKED_SOURCES_SETTING_KEY = "session-index:tracked-sources";
 
 export class SessionIndexService {
@@ -47,7 +55,8 @@ export class SessionIndexService {
   private trackedSources = new Map<string, TrackedSource>();
   private timer: NodeJS.Timeout | null = null;
   private startupTimer: NodeJS.Timeout | null = null;
-  private running = false;
+  private activeScan: Promise<SessionIndexRunResult | null> | null = null;
+  private stopped = false;
 
   constructor(options: SessionIndexServiceOptions) {
     this.database = options.database;
@@ -58,6 +67,7 @@ export class SessionIndexService {
 
   start(): void {
     if (this.timer || this.startupTimer) return;
+    this.stopped = false;
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       this.poll("startup");
@@ -68,6 +78,7 @@ export class SessionIndexService {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
@@ -78,17 +89,31 @@ export class SessionIndexService {
     }
   }
 
-  runOnce(reason = "manual", options: SessionIndexRunOptions = {}): SessionIndexRunResult | null {
-    if (this.running) return null;
-    this.running = true;
-    try {
-      const result = this.scanOnce(reason, options);
-      if (result && (result.changedSourceCount > 0 || result.removedSourceCount > 0 || result.removedSessionCount > 0)) {
-        this.emitChanged(result);
+  runOnce(reason = "manual", options: SessionIndexRunOptions = {}): Promise<SessionIndexRunResult | null> {
+    if (this.activeScan) return Promise.resolve(null);
+
+    const scan = this.scanOnce(reason, options)
+      .then((result) => {
+        if (result && (result.changedSourceCount > 0 || result.removedSourceCount > 0 || result.removedSessionCount > 0)) {
+          this.emitChanged(result);
+        }
+        return result;
+      })
+      .finally(() => {
+        this.activeScan = null;
+      });
+    this.activeScan = scan;
+    return scan;
+  }
+
+  /** Wait until any in-flight background or manual scan has completed (used by tests/shutdown). */
+  async waitForIdle(): Promise<void> {
+    while (this.activeScan) {
+      try {
+        await this.activeScan;
+      } catch {
+        // The caller that started the run observes the error; idle waiting only needs completion.
       }
-      return result;
-    } finally {
-      this.running = false;
     }
   }
 
@@ -115,36 +140,46 @@ export class SessionIndexService {
   }
 
   private poll(reason: string): void {
-    try {
-      this.runOnce(reason);
-    } catch (error) {
-      console.error("Automatic session index refresh failed", error);
-    }
+    void this.runOnce(reason).catch((error) => {
+      if (!this.stopped) {
+        console.error("Automatic session index refresh failed", error);
+      }
+    });
   }
 
-  private scanOnce(reason: string, options: SessionIndexRunOptions): SessionIndexRunResult | null {
+  private async scanOnce(reason: string, options: SessionIndexRunOptions): Promise<SessionIndexRunResult | null> {
     const config = this.config();
     const selectedTools = options.toolIds?.length ? new Set<ToolId>(options.toolIds) : null;
     const previousSources = this.currentTrackedSources();
-    const indexedSourceTimes = indexedSourceTimesByKey(this.database());
-    const targets = listSessionSourceTargets(config, options.toolIds);
+    let indexedSourceTimes: Map<string, number> | null = null;
+    const targets = await listSessionSourceTargetsAsync(config, options.toolIds);
+    if (this.stopped) return null;
     const nextSources = new Map(previousSources);
     const currentTargets = new Map<string, TrackedSource>();
     const changedTargets: SessionSourceTarget[] = [];
     let trackingChanged = false;
+    let processedTargets = 0;
 
     for (const target of targets) {
-      const fingerprint = readFingerprint(target.sourceFile);
+      const fingerprint = await readFingerprintAsync(target.sourceFile);
+      processedTargets += 1;
+      if (processedTargets % fingerprintYieldIntervalTargets === 0) {
+        if (this.stopped) return null;
+        await yieldToEventLoop();
+      }
       if (!fingerprint) continue;
+
       const tracked = { ...target, fingerprint };
       const key = targetKey(target);
       currentTargets.set(key, tracked);
       nextSources.set(key, tracked);
 
       const previous = previousSources.get(key);
-      const indexedPrevious = previous ? null : trackedFromIndexedState(target, fingerprint, indexedSourceTimes);
-      if (indexedPrevious) {
-        trackingChanged = true;
+      let indexedPrevious: TrackedSource | null = null;
+      if (!previous) {
+        indexedSourceTimes ??= indexedSourceTimesByKey(this.database());
+        indexedPrevious = trackedFromIndexedState(target, fingerprint, indexedSourceTimes);
+        if (indexedPrevious) trackingChanged = true;
       }
       if (!previous || !sameFingerprint(previous.fingerprint, fingerprint)) {
         if (!indexedPrevious || !sameFingerprint(indexedPrevious.fingerprint, fingerprint)) {
@@ -159,13 +194,13 @@ export class SessionIndexService {
       if (currentTargets.has(key)) continue;
       if (!isStillConfigured(previous, config)) continue;
 
-      const sourceRoot = readStat(previous.sourceRoot);
+      const sourceRoot = await readStatAsync(previous.sourceRoot);
       if (!sourceRoot) {
         nextSources.set(key, previous);
         continue;
       }
 
-      if (readStat(previous.sourceFile)) {
+      if (await readStatAsync(previous.sourceFile)) {
         nextSources.set(key, previous);
         continue;
       }
@@ -184,12 +219,14 @@ export class SessionIndexService {
     }
 
     const refreshResult = changedTargets.length > 0
-      ? refreshSessionFiles(this.database(), changedTargets, {
+      ? await refreshSessionFilesAsync(this.database(), changedTargets, {
           scope: "sessions-incremental",
-          missingSourceMessage: "Session source file was missing during incremental index refresh"
+          missingSourceMessage: "Session source file was missing during incremental index refresh",
+          shouldStop: () => this.stopped
         })
       : null;
-    const removedSessionCount = this.removeDeletedSources(removedSources);
+    if (this.stopped) return null;
+    const removedSessionCount = await this.removeDeletedSources(removedSources);
     const changedTools = uniqueToolIds([...changedTargets, ...removedSources]);
     const addedProjectCount = changedTools.length > 0 ? this.database().addSessionProjectsForTools(changedTools) : 0;
 
@@ -215,11 +252,16 @@ export class SessionIndexService {
     this.database().setSetting(TRACKED_SOURCES_SETTING_KEY, [...sources.values()]);
   }
 
-  private removeDeletedSources(sources: TrackedSource[]): number {
+  private async removeDeletedSources(sources: TrackedSource[]): Promise<number> {
     let removedSessionCount = 0;
+    let processed = 0;
     for (const source of sources) {
       this.database().deleteParserWarningsBySourceFile(source.toolId, source.sourceFile);
       removedSessionCount += this.database().deleteSessionsBySourceFile(source.toolId, source.sourceFile);
+      processed += 1;
+      if (processed % removedSourceYieldInterval === 0) {
+        await yieldToEventLoop();
+      }
     }
     return removedSessionCount;
   }
@@ -251,9 +293,23 @@ function readFingerprint(sourceFile: string): FileFingerprint | null {
   return { mtimeMs: stat.mtimeMs, size: stat.size };
 }
 
+async function readFingerprintAsync(sourceFile: string): Promise<FileFingerprint | null> {
+  const stat = await readStatAsync(sourceFile);
+  if (!stat?.isFile()) return null;
+  return { mtimeMs: stat.mtimeMs, size: stat.size };
+}
+
 function readStat(sourceFile: string): fs.Stats | null {
   try {
     return fs.statSync(sourceFile);
+  } catch {
+    return null;
+  }
+}
+
+async function readStatAsync(sourceFile: string): Promise<fs.Stats | null> {
+  try {
+    return await fs.promises.stat(sourceFile);
   } catch {
     return null;
   }

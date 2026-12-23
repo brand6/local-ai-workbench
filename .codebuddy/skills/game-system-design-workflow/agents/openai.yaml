@@ -1,4 +1,0 @@
-interface:
-  display_name: "游戏系统策划工作流"
-  short_description: "从玩家价值、MDA、系统循环到规则规格、原型验证和跨角色交接的专业设计流程"
-  default_prompt: "使用 $game-system-design-workflow 把这个游戏系统构想转成可验证、可实现、可交接的设计规格。"

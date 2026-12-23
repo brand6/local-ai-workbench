@@ -546,7 +546,7 @@ describe("HomePage", () => {
     expect(screen.queryByText("扫描项目")).not.toBeInTheDocument();
   });
 
-  it("renders home stats in the topbar and project actions in the command bar", async () => {
+  it("renders project actions in the command bar without topbar stats", async () => {
     const projects = [
       { ...projectFixture("E:\\repo-a"), id: "project-a", sessionCount: 3 },
       { ...projectFixture("E:\\repo-b"), id: "project-b", sessionCount: 2 }
@@ -560,15 +560,12 @@ describe("HomePage", () => {
     const topbar = container.querySelector(".topbar") as HTMLElement;
     const returnSlot = topbar.querySelector(".topbar-return-slot") as HTMLElement;
     const topbarLinks = [...topbar.querySelectorAll(".topbar-link")].map((button) => button.textContent?.trim());
-    const stats = within(topbar).getByLabelText("项目统计");
     expect(topbarLinks).toEqual(["CliHub", "PluginHub", "SkillHub", "AgentHub", "McpHub", "HookHub"]);
     expect(returnSlot).toBeInTheDocument();
     expect(within(returnSlot).queryByRole("button", { name: "返回" })).not.toBeInTheDocument();
     expect(within(topbar).queryByText("项目总览")).not.toBeInTheDocument();
-    expect(within(stats).getByText("项目")).toBeInTheDocument();
-    expect(within(stats).getByText("2")).toBeInTheDocument();
-    expect(within(stats).getByText("会话")).toBeInTheDocument();
-    expect(within(stats).getByText("5")).toBeInTheDocument();
+    expect(within(topbar).queryByLabelText("项目统计")).not.toBeInTheDocument();
+    expect(within(topbar).queryByText("会话")).not.toBeInTheDocument();
     expect(within(topbar).queryByRole("button", { name: "新建项目" })).not.toBeInTheDocument();
 
     const commandBar = screen.getByRole("region", { name: "项目操作" });
@@ -1382,7 +1379,10 @@ describe("HomePage", () => {
     const dialog = await screen.findByRole("dialog", { name: "启动项目" });
     await waitFor(() => expect(clientMock.projectServices).toHaveBeenCalledTimes(1));
     expect(within(dialog).getAllByText("github-repo-manager").length).toBeGreaterThan(0);
-    expect(within(dialog).getByText("npm run dev")).toBeInTheDocument();
+    expect(dialog.querySelectorAll(".project-service-row")).toHaveLength(1);
+    expect(within(dialog).getByText(/npm run dev \/ npm run preview/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "启动开发版" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "启动预览版" })).toBeInTheDocument();
     const backgroundStart = within(dialog).getByRole("checkbox", { name: "后台启动" });
     expect(backgroundStart).not.toBeChecked();
 
@@ -1406,24 +1406,25 @@ describe("HomePage", () => {
     expect(backgroundStart).toBeEnabled();
     expect(container.querySelector(".toast-notice")).toHaveTextContent("后台启动设置保存失败");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "启动" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "启动开发版" }));
 
     await waitFor(() => expect(clientMock.startProjectService).toHaveBeenCalledWith("service-dev"));
     expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已启动：npm run dev");
-    expect(within(dialog).getByRole("button", { name: "重启" })).toBeInTheDocument();
-    expect(within(dialog).getByText("端口 3987")).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getAllByRole("button", { name: "关闭" })).toHaveLength(2));
+    expect(within(dialog).getByRole("button", { name: "重启开发版" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "关闭开发版" })).toBeInTheDocument();
+    expect(within(dialog).getByText(/端口 3987/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "启动预览版" })).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "重启" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "重启开发版" }));
 
     await waitFor(() => expect(clientMock.restartProjectService).toHaveBeenCalledWith("service-dev"));
     expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已重启：npm run dev");
 
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "关闭" })[1]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭开发版" }));
 
     await waitFor(() => expect(clientMock.stopProjectService).toHaveBeenCalledWith("service-dev"));
     expect(container.querySelector(".toast-notice")).toHaveTextContent("服务已关闭：npm run dev");
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "启动" })).toBeInTheDocument());
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "启动开发版" })).toBeInTheDocument());
   });
 
   it("closes the project services launcher only when clicking outside the dialog", async () => {
@@ -4491,6 +4492,30 @@ function projectServiceListFixture(): ProjectServiceList {
         command: "npm",
         args: ["run", "dev"],
         commandText: "npm run dev",
+        cwd: "E:\\ai-tools\\github-repo-manager",
+        backgroundStart: false,
+        status: "stopped",
+        pid: null,
+        ports: [],
+        startedAt: null,
+        stoppedAt: null,
+        exitCode: null
+      },
+      {
+        serviceId: "service-preview",
+        projectId: "project-1",
+        projectLabel: "github-repo-manager",
+        projectRootPath: "E:\\ai-tools\\github-repo-manager",
+        targetRootPath: "E:\\ai-tools\\github-repo-manager",
+        targetLabel: "github-repo-manager（根目录）",
+        packageName: "github-repo-manager",
+        packageJsonPath: "E:\\ai-tools\\github-repo-manager\\package.json",
+        scriptName: "preview",
+        scriptCommand: "vite preview --host 127.0.0.1",
+        packageManager: "npm",
+        command: "npm",
+        args: ["run", "preview"],
+        commandText: "npm run preview",
         cwd: "E:\\ai-tools\\github-repo-manager",
         backgroundStart: false,
         status: "stopped",

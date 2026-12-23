@@ -7,6 +7,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
 import { createHttpApp } from "../src/server/http/app.js";
+import { backgroundServiceLaunch } from "../src/server/projectServices/projectServices.js";
 import { cleanup } from "./helpers.js";
 
 let directory: string | null = null;
@@ -23,6 +24,16 @@ afterEach(() => {
 });
 
 describe("Project Services API", () => {
+  it("launches background services without a detached console window", () => {
+    expect(backgroundServiceLaunch({ commandText: "npm run dev", cwd: "C:\\repo" })).toEqual({
+      command: "cmd.exe",
+      args: ["/d", "/s", "/c", "npm run dev"],
+      cwd: "C:\\repo",
+      detached: false,
+      windowsHide: true
+    });
+  });
+
   it("persists the background-start preference independently for each project", async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "project-services-background-api-"));
     const foregroundRoot = path.join(directory, "foreground-repo");
@@ -429,10 +440,14 @@ describe("Project Services API", () => {
 
     context = new AppContext(directory);
     let app = await createHttpApp(context, { dev: false, serveClient: false });
-    await request(app)
+    const createdProject = await request(app)
       .post("/api/projects")
       .send({ rootPath: projectRoot, includeSubdirectories: false })
       .expect(201);
+    await request(app)
+      .patch(`/api/projects/${createdProject.body.project.id}`)
+      .send({ serviceBackgroundStart: true })
+      .expect(200);
     const listed = await request(app).get("/api/project-services").expect(200);
     const service = listed.body.services.find((candidate: { packageName: string }) => candidate.packageName === "self-host-service");
     context.close();
@@ -469,7 +484,10 @@ describe("Project Services API", () => {
     expect(launchSelfRestartHandoff).toHaveBeenCalledWith(expect.objectContaining({
       waitForPid: process.pid,
       serviceId: service.serviceId,
-      launch: expect.objectContaining({ cwd: projectRoot })
+      launch: expect.objectContaining({
+        cwd: projectRoot,
+        ...(process.platform === "win32" ? { command: "cmd.exe", detached: false, windowsHide: true } : {})
+      })
     }));
     expect(shutdownCurrentProcess).toHaveBeenCalledOnce();
   });

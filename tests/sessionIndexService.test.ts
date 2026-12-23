@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("session index service", () => {
-  it("indexes changed source files and emits a session change event", () => {
+  it("indexes changed source files and emits a session change event", async () => {
     directory = testDir("session-index-service-changed");
     const projectRoot = path.join(directory, "repo");
     const sessionSource = path.join(directory, "sessions");
@@ -33,17 +33,17 @@ describe("session index service", () => {
       events: { emit: (event) => events.push(event) }
     });
 
-    const firstRun = service.runOnce("test");
+    const firstRun = await service.runOnce("test");
     expect(firstRun).toMatchObject({ changedSourceCount: 1, addedProjectCount: 1 });
     expect(db.getSession("codex:auto-1")).toMatchObject({ title: "初始会话", originalCwd: projectRoot });
     expect(events[0]).toMatchObject({ type: "sessions:changed", indexedCount: 1, addedProjectCount: 1 });
 
     events.length = 0;
-    expect(service.runOnce("test")).toBeNull();
+    expect(await service.runOnce("test")).toBeNull();
     expect(events).toHaveLength(0);
 
     writeCodexSession(sourceFile, projectRoot, "auto-1", "更新后的会话标题");
-    const secondRun = service.runOnce("test");
+    const secondRun = await service.runOnce("test");
 
     expect(secondRun).toMatchObject({ changedSourceCount: 1, addedProjectCount: 0 });
     expect(db.getSession("codex:auto-1")).toMatchObject({ title: "更新后的会话标题" });
@@ -51,7 +51,7 @@ describe("session index service", () => {
     db.close();
   });
 
-  it("removes indexed sessions when a tracked source file is deleted", () => {
+  it("removes indexed sessions when a tracked source file is deleted", async () => {
     directory = testDir("session-index-service-deleted");
     const projectRoot = path.join(directory, "repo");
     const sessionSource = path.join(directory, "sessions");
@@ -68,12 +68,12 @@ describe("session index service", () => {
       events: { emit: (event) => events.push(event) }
     });
 
-    service.runOnce("test");
+    await service.runOnce("test");
     expect(db.getSession("codex:auto-delete-1")).not.toBeNull();
     events.length = 0;
 
     fs.unlinkSync(sourceFile);
-    const deletedRun = service.runOnce("test");
+    const deletedRun = await service.runOnce("test");
 
     expect(deletedRun).toMatchObject({ removedSourceCount: 1, removedSessionCount: 1 });
     expect(db.getSession("codex:auto-delete-1")).toBeNull();
@@ -81,7 +81,7 @@ describe("session index service", () => {
     db.close();
   });
 
-  it("persists source fingerprints so restart startup checks stay incremental", () => {
+  it("persists source fingerprints so restart startup checks stay incremental", async () => {
     directory = testDir("session-index-service-persisted-fingerprints");
     const projectRoot = path.join(directory, "repo");
     const sessionSource = path.join(directory, "sessions");
@@ -98,7 +98,7 @@ describe("session index service", () => {
       events: { emit: (event) => firstEvents.push(event) }
     });
 
-    expect(firstService.runOnce("startup")).toMatchObject({ changedSourceCount: 1 });
+    expect(await firstService.runOnce("startup")).toMatchObject({ changedSourceCount: 1 });
     expect(firstEvents[0]).toMatchObject({ type: "sessions:changed", indexedCount: 1 });
     db.close();
 
@@ -110,13 +110,13 @@ describe("session index service", () => {
       events: { emit: (event) => restartEvents.push(event) }
     });
 
-    expect(restartedService.runOnce("startup")).toBeNull();
+    expect(await restartedService.runOnce("startup")).toBeNull();
     expect(restartEvents).toHaveLength(0);
     db.close();
   });
 
-  it("does not block service startup while indexing the first batch", () => {
-    vi.useFakeTimers();
+  it("does not block service startup while indexing the first batch", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
     directory = testDir("session-index-service-startup-async");
     const projectRoot = path.join(directory, "repo");
     const sessionSource = path.join(directory, "sessions");
@@ -138,7 +138,8 @@ describe("session index service", () => {
     expect(db.getSession("codex:auto-start-1")).toBeNull();
     expect(events).toHaveLength(0);
 
-    vi.advanceTimersByTime(0);
+    await vi.advanceTimersByTimeAsync(0);
+    await service.waitForIdle();
 
     expect(db.getSession("codex:auto-start-1")).toMatchObject({ title: "启动后台索引", originalCwd: projectRoot });
     expect(events[0]).toMatchObject({ type: "sessions:changed", reason: "startup", indexedCount: 1 });
@@ -146,6 +147,35 @@ describe("session index service", () => {
     service.stop();
     db.close();
   });
+
+  it("releases the event loop while indexing many source files", async () => {
+    directory = testDir("session-index-service-nonblocking");
+    const projectRoot = path.join(directory, "repo");
+    const sessionSource = path.join(directory, "sessions");
+    fs.mkdirSync(projectRoot, { recursive: true });
+    fs.mkdirSync(sessionSource, { recursive: true });
+    for (let index = 0; index < 120; index += 1) {
+      writeCodexSession(path.join(sessionSource, `codex-session-${index}.jsonl`), projectRoot, `auto-many-${index}`, `会话 ${index}`);
+    }
+
+    const db = new AppDatabase(directory);
+    const service = new SessionIndexService({
+      database: () => db,
+      config: () => configWithCodexSource(sessionSource, directory ?? ""),
+      events: { emit: () => undefined }
+    });
+
+    let timerFired = false;
+    const timer = setTimeout(() => {
+      timerFired = true;
+    }, 0);
+    const result = await service.runOnce("test");
+    clearTimeout(timer);
+
+    expect(result).toMatchObject({ changedSourceCount: 120 });
+    expect(timerFired).toBe(true);
+    db.close();
+  }, 30_000);
 });
 
 function writeCodexSession(sourceFile: string, cwd: string, id: string, title: string): void {
@@ -171,6 +201,7 @@ function configWithCodexSource(codexSessions: string, directory: string): AppCon
       qwen: { command: "qwen", sessionSources: [path.join(directory, "missing-qwen-sessions")] },
       deepcode: { command: "deepcode", sessionSources: [path.join(directory, "missing-deepcode-sessions")] },
       kimi: { command: "kimi", sessionSources: [path.join(directory, "missing-kimi-sessions")] },
+      grok: { command: "grok", sessionSources: [path.join(directory, "missing-grok-sessions")] },
       qoder: { command: "qodercli", sessionSources: [path.join(directory, "missing-qoder-sessions")] },
       codebuddy: { command: "codebuddy", sessionSources: [path.join(directory, "missing-codebuddy-sessions")] },
       copilot: { command: "copilot", sessionSources: [path.join(directory, "missing-copilot-sessions")] },

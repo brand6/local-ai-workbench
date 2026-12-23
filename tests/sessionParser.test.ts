@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseDeepcodeSessionIndexFile, parseSessionFile } from "../src/server/scanning/sessionParser.js";
+import { parseDeepcodeSessionIndexFile, parseSessionFile, parseSessionFileAsync } from "../src/server/scanning/sessionParser.js";
 import { cleanup, testDir } from "./helpers.js";
 
 let directory: string | null = null;
@@ -531,5 +531,37 @@ describe("session parser", () => {
     expect(result.session).toBeNull();
     expect(result.skipped).toBe(true);
     expect(result.warnings).toHaveLength(0);
+  });
+
+  it("parses JSONL sessions through the async streamed path with the same result", async () => {
+    directory = testDir("parser-async-parity");
+    const cwd = path.join(directory, "repo");
+    fs.mkdirSync(cwd);
+    const sourceFile = path.join(directory, "session.jsonl");
+    const lines: string[] = [
+      JSON.stringify({ session_meta: { payload: { id: "codex-async-1" } }, cwd, title: "异步解析", timestamp: "2026-06-01T01:00:00Z" })
+    ];
+    for (let index = 0; index < 2100; index += 1) {
+      lines.push(JSON.stringify({ role: "user", content: `message ${index}`, timestamp: "2026-06-01T02:00:00Z" }));
+    }
+    fs.writeFileSync(sourceFile, lines.join("\n"));
+
+    const context = {
+      toolId: "codex" as const,
+      parserVersion: "test",
+      sourceFormat: "codex-jsonl",
+      sourceFile,
+      scanRunId: "scan-async"
+    };
+    const syncResult = parseSessionFile(context);
+    const asyncResult = await parseSessionFileAsync(context);
+
+    const { indexedAt: syncIndexedAt, ...syncSession } = syncResult.session ?? {};
+    const { indexedAt: asyncIndexedAt, ...asyncSession } = asyncResult.session ?? {};
+    expect(syncIndexedAt).toEqual(expect.any(String));
+    expect(asyncIndexedAt).toEqual(expect.any(String));
+    expect(asyncSession).toEqual(syncSession);
+    expect(asyncResult.warnings).toEqual(syncResult.warnings);
+    expect(asyncResult.skipped).toBe(syncResult.skipped);
   });
 });

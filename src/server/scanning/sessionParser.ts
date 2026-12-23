@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import type { ParserWarning, ResumeStatus, SessionEntry, ToolId } from "../../shared/types.js";
 import { normalizeFsPath } from "../core/pathUtils.js";
 import { maxIso, nowIso, toIso } from "../core/time.js";
+import { yieldToEventLoop } from "./asyncYield.js";
 
 export interface ParseContext {
   toolId: ToolId;
@@ -21,16 +23,7 @@ export interface ParsedValue {
 export function parseSessionFile(context: ParseContext): ParsedValue {
   const warnings: Array<Omit<ParserWarning, "id" | "createdAt">> = [];
 
-  if (context.toolId === "claude" && isClaudeMetadataFile(context.sourceFile)) {
-    return { session: null, warnings, skipped: true };
-  }
-  if (context.toolId === "claude" && isClaudeToolResultFile(context.sourceFile)) {
-    return { session: null, warnings, skipped: true };
-  }
-  if (context.toolId === "copilot" && isCopilotMetadataFile(context.sourceFile)) {
-    return { session: null, warnings, skipped: true };
-  }
-  if (context.toolId === "qwen" && isQwenMetadataFile(context.sourceFile)) {
+  if (isSkippedSessionFile(context)) {
     return { session: null, warnings, skipped: true };
   }
 
@@ -39,6 +32,33 @@ export function parseSessionFile(context: ParseContext): ParsedValue {
   const events = parsedEvents.events;
 
   return parseSessionEvents(context, events, stat, warnings);
+}
+
+/**
+ * Async counterpart of {@link parseSessionFile} used by the background indexer. JSONL
+ * files are streamed line by line and the event loop is released periodically so large
+ * session histories (tens of MB) cannot stall HTTP requests.
+ */
+export async function parseSessionFileAsync(context: ParseContext): Promise<ParsedValue> {
+  const warnings: Array<Omit<ParserWarning, "id" | "createdAt">> = [];
+
+  if (isSkippedSessionFile(context)) {
+    return { session: null, warnings, skipped: true };
+  }
+
+  const stat = await fs.promises.stat(context.sourceFile);
+  const parsedEvents = await readSessionEventsAsync(context, warnings);
+  const events = parsedEvents.events;
+
+  return parseSessionEvents(context, events, stat, warnings);
+}
+
+function isSkippedSessionFile(context: ParseContext): boolean {
+  if (context.toolId === "claude" && isClaudeMetadataFile(context.sourceFile)) return true;
+  if (context.toolId === "claude" && isClaudeToolResultFile(context.sourceFile)) return true;
+  if (context.toolId === "copilot" && isCopilotMetadataFile(context.sourceFile)) return true;
+  if (context.toolId === "qwen" && isQwenMetadataFile(context.sourceFile)) return true;
+  return false;
 }
 
 export function parseSessionEvents(
@@ -340,6 +360,69 @@ function readSessionEvents(context: ParseContext, warnings: Array<Omit<ParserWar
   }
   return { events };
 }
+
+async function readSessionEventsAsync(
+  context: ParseContext,
+  warnings: Array<Omit<ParserWarning, "id" | "createdAt">>
+): Promise<{ events: unknown[] }> {
+  if (path.extname(context.sourceFile).toLowerCase() === ".json") {
+    const content = await fs.promises.readFile(context.sourceFile, "utf8");
+    try {
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed)) return { events: parsed };
+      if (parsed && typeof parsed === "object") return { events: [parsed] };
+    } catch (error) {
+      warnings.push({
+        scanRunId: context.scanRunId,
+        toolId: context.toolId,
+        sourceFile: context.sourceFile,
+        errorType: "malformed-json",
+        message: error instanceof Error ? error.message : "Malformed JSON file",
+        line: null
+      });
+      return { events: [] };
+    }
+  }
+
+  const events: unknown[] = [];
+  const input = fs.createReadStream(context.sourceFile, { encoding: "utf8" });
+  const lines = readline.createInterface({ input, crlfDelay: Infinity });
+  let lineNumber = 0;
+  let linesSinceYield = 0;
+
+  try {
+    for await (const line of lines) {
+      lineNumber += 1;
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        events.push(JSON.parse(trimmed));
+      } catch (error) {
+        warnings.push({
+          scanRunId: context.scanRunId,
+          toolId: context.toolId,
+          sourceFile: context.sourceFile,
+          errorType: "malformed-jsonl",
+          message: error instanceof Error ? error.message : "Malformed JSONL line",
+          line: lineNumber
+        });
+      }
+
+      linesSinceYield += 1;
+      if (linesSinceYield >= jsonlYieldIntervalLines) {
+        linesSinceYield = 0;
+        await yieldToEventLoop();
+      }
+    }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+
+  return { events };
+}
+
+const jsonlYieldIntervalLines = 2_000;
 
 function isClaudeMetadataFile(sourceFile: string): boolean {
   return path.basename(sourceFile).toLowerCase().endsWith(".meta.json");

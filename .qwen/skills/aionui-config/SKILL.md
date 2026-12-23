@@ -1,7 +1,6 @@
 ---
 name: aionui-config
-description: >-
-  Configure AionUi itself through the bundled aioncore config CLI: create and edit assistants, update assistant rules, inspect and import skills, manage MCP servers, configure model providers, update settings, manage agents, configure scheduled tasks, and manage app configuration from an agent conversation. Use when the user wants you to set up or modify an AionUi assistant, attach skills, change an assistant's system prompt, add MCP or model provider configuration, schedule recurring work, or otherwise configure their AionUi installation, including when the user needs to know whether assistant changes affect the current conversation or only new conversations.
+description: Configure AionUi itself with the bundled aioncore CLI. Use when asked to set up or change assistants, assistant rules, skills, MCP servers, model providers, agents, scheduled tasks, or settings.
 ---
 
 # AionUi Config
@@ -146,8 +145,9 @@ JSON
 
 For `name`, `description`, `avatar`, or recommended prompt changes, report that
 the change is saved and may require refreshing or reopening the UI to see. For
-`agent_id`, `defaults`, `enabled_skills`, `default_mcp_ids`, or other runtime
-defaults, report that the saved change applies to new conversations only.
+`agent_id`, `defaults`, `enabled_skills`, or other runtime defaults (MCP
+defaults are set via `defaults.mcps`, not `default_mcp_ids`), report that the
+saved change applies to new conversations only.
 
 Enable, disable, or reorder an assistant:
 
@@ -419,6 +419,9 @@ Patch backend settings:
 JSON
 ```
 
+Supported patch fields: `language`, `notification_enabled`, `cron_notification_enabled`,
+`command_queue_enabled`, `save_upload_to_workspace`. Unknown fields are silently ignored.
+
 Read or update client preferences:
 
 ```bash
@@ -428,11 +431,13 @@ Read or update client preferences:
 ```bash
 "$AIONUI_HELPER_BIN" config settings client put <<'JSON'
 {
-  "theme": "dark",
-  "font_size": 14
+  "ui.zoomFactor": 1.2
 }
 JSON
 ```
+
+Client preferences are a free-form key-value map. Pass `null` to remove a key. Ask the
+user or read back first to discover keys in use — there is no fixed schema.
 
 ## Agents
 
@@ -472,7 +477,7 @@ JSON
 JSON
 ```
 
-Create, update, delete, or test a custom agent:
+Create, update, delete, or try-connect a custom agent:
 
 ```bash
 "$AIONUI_HELPER_BIN" config agents custom create <<'JSON'
@@ -488,6 +493,16 @@ JSON
 {
   "agent_id": "custom_agent_123",
   "name": "Custom Agent",
+  "command": "/absolute/path/to/agent-cli"
+}
+JSON
+```
+
+Test whether a custom agent binary is reachable (does not persist anything):
+
+```bash
+"$AIONUI_HELPER_BIN" config agents custom try-connect <<'JSON'
+{
   "command": "/absolute/path/to/agent-cli"
 }
 JSON
@@ -549,22 +564,33 @@ Create a cron job:
 "$AIONUI_HELPER_BIN" config cron jobs create <<'JSON'
 {
   "name": "Weekly Report",
-  "schedule_type": "cron",
-  "schedule": "0 9 * * MON",
-  "timezone": "Asia/Shanghai",
-  "task_description": "Produce the weekly report."
+  "schedule": { "kind": "cron", "expr": "0 9 * * MON", "tz": "Asia/Shanghai" },
+  "message": "Produce the weekly report.",
+  "conversation_id": "current",
+  "created_by": "user"
 }
 JSON
 ```
 
+The `schedule` field is a tagged object, not a flat string:
+- `{ "kind": "cron", "expr": "<cron-expr>", "tz": "<IANA-tz>" }` — recurring cron schedule
+- `{ "kind": "every", "every_ms": <milliseconds> }` — fixed interval
+- `{ "kind": "at", "at_ms": <epoch-ms> }` — one-shot at a specific time
+
+`conversation_id` and `created_by` are required. `message` carries the task text.
+Use `"conversation_id": "current"` to attach the job to the current conversation.
+
 Update, run, or manage a cron job skill:
+
+Note: `cron jobs` uses the tagged `schedule` object (same shape as create). This
+is different from `cron current`, where `schedule` is a flat cron string.
 
 ```bash
 "$AIONUI_HELPER_BIN" config cron jobs update <<'JSON'
 {
   "job_id": "cron_123",
   "name": "Weekly Report",
-  "schedule": "0 10 * * MON"
+  "schedule": { "kind": "cron", "expr": "0 10 * * MON" }
 }
 JSON
 ```

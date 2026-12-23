@@ -66,6 +66,7 @@ interface SelfRestartLaunchSpec {
   cwd: string;
   shell: boolean;
   windowsHide: boolean;
+  detached: boolean;
 }
 
 export interface SelfRestartHandoffRequest {
@@ -792,7 +793,7 @@ function launch() {
   const child = spawn(spec.command, spec.args, {
     cwd: spec.cwd,
     shell: spec.shell,
-    detached: true,
+    detached: spec.detached,
     stdio: "ignore",
     windowsHide: spec.windowsHide
   });
@@ -830,16 +831,16 @@ function shutdownCurrentProcess(): void {
 
 function selfRestartLaunchSpec(database: AppDatabase, service: ProjectService, serviceId: string): SelfRestartLaunchSpec {
   if (service.backgroundStart && process.platform === "win32") {
-    return { command: "cmd.exe", args: ["/d", "/s", "/c", service.commandText], cwd: service.cwd, shell: false, windowsHide: true };
+    return { ...backgroundServiceLaunch(service), shell: false };
   }
   if (!service.backgroundStart && process.platform === "win32" && commandAvailable("wt.exe")) {
     const pidFilePath = servicePidPath(database, serviceId);
     const exitStatusPath = serviceExitStatusPath(database, serviceId);
     removeFileIfExists(pidFilePath);
     removeFileIfExists(exitStatusPath);
-    return { command: "wt.exe", args: windowsTerminalLaunchArgs(service, pidFilePath, exitStatusPath), cwd: service.cwd, shell: false, windowsHide: false };
+    return { command: "wt.exe", args: windowsTerminalLaunchArgs(service, pidFilePath, exitStatusPath), cwd: service.cwd, shell: false, windowsHide: false, detached: true };
   }
-  return { command: service.commandText, args: [], cwd: service.cwd, shell: true, windowsHide: true };
+  return { command: service.commandText, args: [], cwd: service.cwd, shell: true, windowsHide: true, detached: true };
 }
 
 function launchProjectServiceProcess(database: AppDatabase, service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
@@ -873,15 +874,41 @@ function launchProjectServiceProcess(database: AppDatabase, service: ProjectServ
   };
 }
 
+export interface BackgroundServiceLaunch {
+  command: string;
+  args: string[];
+  cwd: string;
+  detached: boolean;
+  windowsHide: boolean;
+}
+
+/**
+ * Windows ignores CREATE_NO_WINDOW when DETACHED_PROCESS is set, so a detached console
+ * service gets a console that the default terminal (Windows Terminal on Windows 11)
+ * surfaces as a visible window. Spawning without `detached` keeps the console windowless;
+ * the service still outlives this process because Windows does not terminate children
+ * when their parent exits.
+ */
+export function backgroundServiceLaunch(service: Pick<ProjectService, "commandText" | "cwd">): BackgroundServiceLaunch {
+  return {
+    command: "cmd.exe",
+    args: ["/d", "/s", "/c", service.commandText],
+    cwd: service.cwd,
+    detached: false,
+    windowsHide: true
+  };
+}
+
 function launchProjectServiceInBackground(service: ProjectService, serviceId: string, startedAt: string): RunningProjectService {
+  const launch = backgroundServiceLaunch(service);
   const child = spawn(
-    "cmd.exe",
-    ["/d", "/s", "/c", service.commandText],
+    launch.command,
+    launch.args,
     {
-      cwd: service.cwd,
-      detached: true,
+      cwd: launch.cwd,
+      detached: launch.detached,
       stdio: "ignore",
-      windowsHide: true
+      windowsHide: launch.windowsHide
     }
   );
   return {

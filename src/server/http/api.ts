@@ -1835,7 +1835,7 @@ export function installApi(app: Express, context: AppContext): void {
     response.json(listToolStatuses(context.config()));
   });
 
-  app.post("/api/sessions/refresh", (request, response) => {
+  app.post("/api/sessions/refresh", async (request, response) => {
     const toolIds = toolIdsBody(request);
     if (toolIds === null) {
       response.status(400).json({ error: "toolIds must be an array of supported tool ids" });
@@ -1858,7 +1858,7 @@ export function installApi(app: Express, context: AppContext): void {
       return;
     }
 
-    const result = context.sessionIndexer().runOnce("manual", toolIds ? { toolIds } : {});
+    const result = await context.sessionIndexer().runOnce("manual", toolIds ? { toolIds } : {});
     response.json(refreshResultFromIndexRun(context, result, toolIds));
   });
 

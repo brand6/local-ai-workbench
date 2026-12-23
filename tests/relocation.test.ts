@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AppContext } from "../src/server/appContext.js";
 import { createHttpApp } from "../src/server/http/app.js";
 import { cleanup, testDir } from "./helpers.js";
+import { toolIds } from "../src/shared/types.js";
 
 let directory: string | null = null;
 let context: AppContext | null = null;
@@ -45,6 +46,7 @@ describe("project relocation", () => {
     );
 
     context = new AppContext(directory);
+    isolateSessionSources(context, directory);
     context.config().tools.codex.sessionSources = [sessionSource];
     context.config().tools.claude.sessionSources = [path.join(directory, "missing-claude-sessions")];
     context.config().tools.opencode.sessionSources = [path.join(directory, "missing-opencode-sessions")];
@@ -135,6 +137,7 @@ describe("project relocation", () => {
     );
 
     context = new AppContext(directory);
+    isolateSessionSources(context, directory);
     context.config().tools.codex.sessionSources = [path.join(directory, "missing-codex-sessions")];
     context.config().tools.claude.sessionSources = [claudeProjects];
     context.config().tools.opencode.sessionSources = [path.join(directory, "missing-opencode-sessions")];
@@ -189,6 +192,7 @@ describe("project relocation", () => {
     );
 
     context = new AppContext(directory);
+    isolateSessionSources(context, directory);
     context.config().tools.codex.sessionSources = [path.join(directory, "missing-codex-sessions")];
     context.config().tools.claude.sessionSources = [path.join(directory, "missing-claude-sessions")];
     context.config().tools.opencode.sessionSources = [path.join(directory, "missing-opencode-sessions")];
@@ -240,6 +244,7 @@ describe("project relocation", () => {
     );
 
     context = new AppContext(directory);
+    isolateSessionSources(context, directory);
     context.config().tools.codex.sessionSources = [sessionSource];
     context.config().tools.claude.sessionSources = [path.join(directory, "missing-claude-sessions")];
     context.config().tools.opencode.sessionSources = [path.join(directory, "missing-opencode-sessions")];
@@ -294,6 +299,7 @@ describe("project relocation", () => {
     );
 
     context = new AppContext(directory);
+    isolateSessionSources(context, directory);
     context.config().tools.codex.sessionSources = [path.join(directory, "missing-codex-sessions")];
     context.config().tools.claude.sessionSources = [claudeProjects];
     context.config().tools.opencode.sessionSources = [path.join(directory, "missing-opencode-sessions")];
@@ -337,4 +343,14 @@ function encodeClaudeProjectPath(input: string): string {
 
 function encodeQwenProjectPath(input: string): string {
   return path.resolve(input).toLowerCase().replace(/[^a-zA-Z0-9]/g, "-");
+}
+
+/**
+ * Point every tool at a missing session root before a test configures the tools it
+ * actually needs, so the developer's real session history never leaks into the index.
+ */
+function isolateSessionSources(context: AppContext, root: string): void {
+  for (const toolId of toolIds) {
+    context.config().tools[toolId].sessionSources = [path.join(root, `missing-${toolId}-sessions`)];
+  }
 }

@@ -770,7 +770,6 @@ function App() {
   }
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
-  const totalSessions = projects.reduce((sum, project) => sum + project.sessionCount, 0);
   const showingSkillHub = view === "skillhub" && !selectedProject;
   const showingAgentHub = view === "agenthub" && !selectedProject;
   const showingCliHub = view === "clihub" && !selectedProject;
@@ -913,14 +912,7 @@ function App() {
                 </h1>
               </div>
             </div>
-          ) : (
-            <div className="topbar-home-context">
-              <div className="summary-strip topbar-summary-strip" aria-label="项目统计">
-                <StatTile label="项目" value={projects.length} />
-                <StatTile label="会话" value={totalSessions} />
-              </div>
-            </div>
-          )}
+          ) : null}
         </div>
         <div className="topbar-actions">
           {showingSkillHub ? (
@@ -3086,7 +3078,7 @@ function ProjectServicesDialog({
   onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
 }) {
-  const rows = services?.services ?? [];
+  const groups = groupProjectServices(services?.services ?? []);
   return (
     <div
       className="settings-backdrop"
@@ -3111,16 +3103,16 @@ function ProjectServicesDialog({
         </header>
         {!services ? (
           <div className="muted" role="status">正在读取可启动项目...</div>
-        ) : rows.length === 0 ? (
+        ) : groups.length === 0 ? (
           <div className="empty-state compact">没有发现可启动项目</div>
         ) : (
           <div className="project-service-list">
-            {rows.map((service) => (
-              <ProjectServiceRow
-                key={service.serviceId}
-                service={service}
+            {groups.map((group) => (
+              <ProjectServiceGroupRow
+                key={group.key}
+                group={group}
                 busy={busy}
-                backgroundPending={backgroundPendingProjectIds.has(service.projectId)}
+                backgroundPending={backgroundPendingProjectIds.has(group.projectId)}
                 onBackgroundStartChange={onBackgroundStartChange}
                 onStart={onStart}
                 onRestart={onRestart}
@@ -3134,8 +3126,61 @@ function ProjectServicesDialog({
   );
 }
 
-function ProjectServiceRow({
-  service,
+interface ProjectServiceGroup {
+  key: string;
+  projectId: string;
+  projectLabel: string;
+  targetLabel: string;
+  packageName: string | null;
+  backgroundStart: boolean;
+  services: ProjectService[];
+}
+
+function groupProjectServices(services: ProjectService[]): ProjectServiceGroup[] {
+  const groups = new Map<string, ProjectServiceGroup>();
+  for (const service of services) {
+    const key = `${service.projectId}\u0000${service.targetRootPath}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.services.push(service);
+      existing.backgroundStart = existing.backgroundStart || service.backgroundStart;
+      continue;
+    }
+    groups.set(key, {
+      key,
+      projectId: service.projectId,
+      projectLabel: service.projectLabel,
+      targetLabel: service.targetLabel,
+      packageName: service.packageName,
+      backgroundStart: service.backgroundStart,
+      services: [service]
+    });
+  }
+  return [...groups.values()];
+}
+
+const friendlyScriptNames: Record<string, string> = {
+  dev: "开发版",
+  preview: "预览版",
+  start: "主程序",
+  serve: "服务"
+};
+
+function projectServiceActionLabel(service: ProjectService, action: "启动" | "重启" | "关闭"): string {
+  return `${action}${friendlyScriptNames[service.scriptName] ?? service.scriptName}`;
+}
+
+function projectServiceStatusLabel(service: ProjectService): string {
+  const status = service.status === "running" ? "运行中" : service.status === "exited" ? "已退出" : "未运行";
+  if (service.status !== "running") return status;
+  const parts = [status];
+  if (service.pid) parts.push(`PID ${service.pid}`);
+  if (service.ports.length > 0) parts.push(`端口 ${service.ports.join(", ")}`);
+  return parts.join(" · ");
+}
+
+function ProjectServiceGroupRow({
+  group,
   busy,
   backgroundPending,
   onBackgroundStartChange,
@@ -3143,7 +3188,7 @@ function ProjectServiceRow({
   onRestart,
   onStop
 }: {
-  service: ProjectService;
+  group: ProjectServiceGroup;
   busy: boolean;
   backgroundPending: boolean;
   onBackgroundStartChange: (projectId: string, enabled: boolean) => void;
@@ -3151,62 +3196,79 @@ function ProjectServiceRow({
   onRestart: (serviceId: string) => void;
   onStop: (serviceId: string) => void;
 }) {
-  const running = service.status === "running";
   const rowBusy = busy || backgroundPending;
-  const statusLabel = running ? "运行中" : service.status === "exited" ? "已退出" : "未运行";
-  const statusClass = running ? "strong" : service.status === "exited" ? "warning" : "";
-  const statusText = running && service.pid ? `${statusLabel} PID ${service.pid}` : statusLabel;
+  const title = group.packageName ?? group.targetLabel;
+  const packageManagers = [...new Set(group.services.map((service) => service.packageManager))].join(" / ");
+  const displayPath = group.services[0]?.cwd ?? "";
 
   return (
     <article className="project-service-row">
       <div className="project-service-main">
         <div className="project-service-title">
-          <strong>{service.packageName ?? service.targetLabel}</strong>
-          {service.projectLabel !== (service.packageName ?? service.targetLabel) ? <span className="metric-pill">{service.projectLabel}</span> : null}
-          <span className="metric-pill">{service.scriptName}</span>
-          <span className="metric-pill">{service.packageManager}</span>
-          <span className={`metric-pill ${statusClass}`.trim()}>{statusText}</span>
-          {running && service.ports.length > 0 ? <span className="metric-pill strong">端口 {service.ports.join(", ")}</span> : null}
+          <strong>{title}</strong>
+          {group.projectLabel !== title ? <span className="metric-pill">{group.projectLabel}</span> : null}
+          <span className="metric-pill">{packageManagers}</span>
+          {group.services.map((service) => (
+            <span
+              key={service.serviceId}
+              className={`metric-pill ${service.status === "running" ? "strong" : service.status === "exited" ? "warning" : ""}`.trim()}
+            >
+              {service.scriptName} · {projectServiceStatusLabel(service)}
+            </span>
+          ))}
         </div>
         <dl className="project-service-meta">
           <dt>路径</dt>
-          <dd>{service.cwd}</dd>
+          <dd>{displayPath}</dd>
           <dt>命令</dt>
-          <dd>{service.commandText}</dd>
+          <dd>{group.services.map((service) => service.commandText).join(" / ")}</dd>
           <dt>脚本</dt>
-          <dd>{service.scriptCommand}</dd>
+          <dd>
+            {group.services.map((service) => (
+              <div key={service.serviceId}>
+                {service.scriptName}：{service.scriptCommand}
+              </div>
+            ))}
+          </dd>
         </dl>
       </div>
       <div className="project-service-actions">
         <label className="project-service-background-option">
           <input
             type="checkbox"
-            checked={service.backgroundStart}
+            checked={group.backgroundStart}
             disabled={rowBusy}
-            onChange={(event) => onBackgroundStartChange(service.projectId, event.currentTarget.checked)}
+            onChange={(event) => onBackgroundStartChange(group.projectId, event.currentTarget.checked)}
           />
           <span>后台启动</span>
         </label>
-        {running ? (
-          <>
-            <button className="primary" type="button" disabled={rowBusy} onClick={() => onRestart(service.serviceId)}>
-              重启
-            </button>
-            <button className="secondary" type="button" disabled={rowBusy} onClick={() => onStop(service.serviceId)}>
-              关闭
-            </button>
-          </>
-        ) : (
-          <button className="primary" type="button" disabled={rowBusy} onClick={() => onStart(service.serviceId)}>
-            启动
-          </button>
-        )}
+        {group.services.map((service) => (
+          <span className="project-service-action-set" key={service.serviceId}>
+            {service.status === "running" ? (
+              <>
+                <button className="primary" type="button" disabled={rowBusy} onClick={() => onRestart(service.serviceId)}>
+                  {projectServiceActionLabel(service, "重启")}
+                </button>
+                <button className="secondary" type="button" disabled={rowBusy} onClick={() => onStop(service.serviceId)}>
+                  {projectServiceActionLabel(service, "关闭")}
+                </button>
+              </>
+            ) : (
+              <button className="primary" type="button" disabled={rowBusy} onClick={() => onStart(service.serviceId)}>
+                {projectServiceActionLabel(service, "启动")}
+              </button>
+            )}
+          </span>
+        ))}
       </div>
-      {service.status === "exited" ? (
-        <div className="inline-warning" role="status">
-          {typeof service.exitCode === "number" ? `服务已退出，退出码 ${service.exitCode}` : "服务已退出"}
-        </div>
-      ) : null}
+      {group.services
+        .filter((service) => service.status === "exited")
+        .map((service) => (
+          <div className="inline-warning" role="status" key={service.serviceId}>
+            {service.scriptName}：
+            {typeof service.exitCode === "number" ? `服务已退出，退出码 ${service.exitCode}` : "服务已退出"}
+          </div>
+        ))}
     </article>
   );
 }
